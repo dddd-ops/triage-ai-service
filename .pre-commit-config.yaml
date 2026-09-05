@@ -1,0 +1,41 @@
+# コミット前に自動実行するチェック（pre-commit フレームワーク）
+# 有効化: .venv\Scripts\python.exe -m pre_commit install
+# 手動で全ファイルに実行: .venv\Scripts\python.exe -m pre_commit run --all-files
+#
+# 方針：コミット前は「速い層」だけを置く。精度評価（正解セットとの答え合わせ）は
+# 時間と API 料金がかかるため、ここではなくレビュー時のゲートに残す。
+
+repos:
+  # --- 標準の衛生チェック（外部の共通部品）---
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: detect-private-key        # 秘密鍵らしき文字列の検出
+      - id: check-added-large-files   # 巨大ファイルの誤コミット防止
+        args: ["--maxkb=1024"]
+      - id: check-merge-conflict      # 衝突マーカーの残骸検出
+      - id: check-json
+      - id: check-yaml
+      - id: end-of-file-fixer         # ファイル末尾の改行を揃える
+      - id: trailing-whitespace       # 行末の余分な空白を削る
+
+  # --- この案件固有のチェック（手元で完結）---
+  - repo: local
+    hooks:
+      # .env（APIキー入り）の混入を止める。.gitignore を強制解除された場合の二重の網。
+      - id: block-env-files
+        name: "秘密情報ファイル(.env)の混入をブロック"
+        entry: "秘密情報ファイルはコミットできません（.env.example のみ許可）"
+        language: fail
+        files: '^\.env'
+        exclude: '^\.env\.example$'
+
+      # 単体テスト。LLM を呼ばない純粋ロジックのみで、1秒未満で終わる。
+      - id: pytest-unit
+        name: '単体テスト（pytest tests フォルダ）'
+        # Windows の CreateProcess は「相対パス＋スラッシュ」を解決できないため、
+        # 区切りは必ず円記号（バックスラッシュ）で書く。
+        entry: '".venv\Scripts\python.exe" -m pytest tests -q'
+        language: system
+        pass_filenames: false
+        always_run: true

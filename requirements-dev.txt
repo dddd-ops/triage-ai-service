@@ -1,0 +1,8 @@
+# 開発時だけ必要な依存（本番イメージには入れない）
+# 導入: .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+
+# 単体テスト実行
+pytest==9.1.1
+
+# コミット前の自動チェック（フック管理）
+pre-commit==4.6.2
