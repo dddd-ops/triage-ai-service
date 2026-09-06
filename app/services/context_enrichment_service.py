@@ -3,10 +3,13 @@ Context Enrichment Service - チケットコンテキストの収集と統合
 MCP経由で外部データ（CRM、請求、ナレッジベース）を取得し、AI分析用のコンテキストを構築
 """
 
+import asyncio
 from typing import Optional
 from loguru import logger
 
+from app.core.config import settings
 from app.services.mcp_gateway_service import MCPGatewayService, MCPRequest
+from app.services.retrieval_service import RetrievalService
 from app.models.context_schemas import (
     EnrichedTicketContext,
     TicketContext,
@@ -20,9 +23,13 @@ from app.models.context_schemas import (
 class ContextEnrichmentService:
     """コンテキスト収集サービス"""
 
-    def __init__(self, mcp_gateway: MCPGatewayService):
+    def __init__(self, mcp_gateway: MCPGatewayService, retrieval: Optional[RetrievalService] = None):
         self.mcp_gateway = mcp_gateway
         self.logger = logger
+        # 2026-09-06 簡易RAG：既定（RETRIEVAL_MODE=local）は自前の埋め込み検索。mcp のときだけ外部MCP
+        self.retrieval: Optional[RetrievalService] = None
+        if settings.RETRIEVAL_MODE == "local":
+            self.retrieval = retrieval or RetrievalService()
 
     async def enrich_ticket_context(
         self,
@@ -59,13 +66,18 @@ class ContextEnrichmentService:
             user_email=user_email
         )
 
+        # 2026-09-06 修正(I2a): 文書側の埋め込みが「件名＋本文」（_doc_text）なので、
+        # 検索（retrieval）に使う問合せ側も件名＋本文に揃える（仕様5章・非対称埋め込みの解消）。
+        # ※ ticket_context 等に渡す ticket_content 自体は変更しない（検索専用の文字列）。
+        query_text = f"{ticket_title}\n{ticket_content}"
+
         # 並行してMCPデータを取得
         customer_context, billing_context, knowledge_context = await self._fetch_mcp_data_parallel(
-            user_email, ticket_content, category
+            user_email, query_text, category
         )
 
         # 類似チケット検索（ナレッジベース経由または内部DB）
-        similar_tickets = await self._find_similar_tickets(ticket_content, category)
+        similar_tickets = await self._find_similar_tickets(query_text, category)
 
         enriched_context = EnrichedTicketContext(
             ticket=ticket_context,
@@ -215,6 +227,9 @@ class ContextEnrichmentService:
         category: Optional[str]
     ) -> KnowledgeContext:
         """ナレッジベースから関連記事を取得"""
+        if self.retrieval is not None:
+            articles = await asyncio.to_thread(self.retrieval.search_articles, ticket_content)
+            return KnowledgeContext(relevant_articles=articles)
         try:
             # ナレッジベース検索
             search_response = await self.mcp_gateway.execute_request(
@@ -276,6 +291,17 @@ class ContextEnrichmentService:
         類似チケット検索
         （実際の実装では、内部データベースやベクトル検索を使用）
         """
+        if self.retrieval is not None:
+            hits = await asyncio.to_thread(self.retrieval.search_tickets, ticket_content)
+            return [
+                SimilarTicketInfo(
+                    id=h["id"], title=h["title"], content=h.get("content", ""), category=h.get("category"),
+                    resolution_summary=h.get("resolution_summary"),
+                    resolution_time_hours=h.get("resolution_time_hours"),
+                    similarity_score=h["similarity"],
+                )
+                for h in hits
+            ]
         try:
             # ナレッジベース経由で類似チケット検索
             response = await self.mcp_gateway.execute_request(
@@ -297,7 +323,7 @@ class ContextEnrichmentService:
             similar_tickets = []
             for ticket_data in response.data.get("tickets", []):
                 similar_tickets.append(SimilarTicketInfo(
-                    id=ticket_data.get("id", 0),
+                    id=str(ticket_data.get("id", "")),
                     title=ticket_data.get("title", ""),
                     resolution_summary=ticket_data.get("resolution_summary"),
                     resolution_time_hours=ticket_data.get("resolution_time_hours"),

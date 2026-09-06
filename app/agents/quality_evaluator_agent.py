@@ -534,6 +534,28 @@ class QualityEvaluatorAgent:
             if not steps or len(steps) == 0:
                 critical.append(Issue(message="Missing 'steps' field (required)", severity="critical", fixable=True))
 
+        # 根拠のない具体情報（2026-09-06 簡易RAG・No.59）
+        # 渡した根拠（sources.text）と顧客の問合せ文のどこにも無い電話番号・URL・金額・絶対日付は
+        # ハルシネーションの疑いとして致命・修正可能にする（再試行1回で直る見込みがあるため fixable）
+        from app.core.grounding import find_ungrounded_specifics
+        sources = result.get("sources") or []
+        grounding_text = "\n".join(str(s.get("text", "")) for s in sources)
+        grounding_text += "\n" + str((task_result.metadata or {}).get("ticket_content", ""))
+        # 2026-09-06 修正(M6): steps だけでなく next_actions にも未根拠の具体情報（URL等）が
+        # 紛れ込みうるため、照合対象のテキストに含める
+        checked_text = (
+            response_text
+            + "\n" + "\n".join(str(s) for s in (result.get("steps") or []))
+            + "\n" + "\n".join(str(s) for s in (result.get("next_actions") or []))
+        )
+        ungrounded = find_ungrounded_specifics(checked_text, grounding_text)
+        if ungrounded:
+            critical.append(Issue(
+                message="根拠のない具体情報: " + "、".join(ungrounded),
+                severity="critical",
+                fixable=True,
+            ))
+
         # トーンチェック（LLM評価）
         if thresholds["tone_check"]:
             expected_tone = result.get("tone", "empathetic")  # デフォルトはempathetic

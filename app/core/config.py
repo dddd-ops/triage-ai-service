@@ -48,5 +48,15 @@ class Settings(BaseModel):
     _langchain_project = os.getenv("LANGCHAIN_PROJECT", "").strip().split("#")[0].strip()
     LANGCHAIN_PROJECT: Optional[str] = _langchain_project or None
 
+    # 検索（簡易RAG・2026-09-06）。根拠：02_要件定義/簡易RAG_仕様.md 5章
+    # RETRIEVAL_MODE: local=自前の埋め込み検索（既定） / mcp=従来の外部ナレッジMCP
+    RETRIEVAL_MODE: str = os.getenv("RETRIEVAL_MODE", "local").strip().split("#")[0].strip().lower() or "local"
+    EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small").strip() or "text-embedding-3-small"
+    # 2026-09-06 修正(M5): 他の設定と同じく .env のインラインコメント（#以降）を除去してから数値変換する
+    # （除去しないと "3  # コメント" のような値で int()/float() が例外になる）
+    RETRIEVAL_TOP_K: int = int(os.getenv("RETRIEVAL_TOP_K", "3").strip().split("#")[0].strip() or "3")
+    # 類似度の下限。根拠のない初期値。第2期-2の動作確認で実測して調整する
+    RETRIEVAL_MIN_SIMILARITY: float = float(os.getenv("RETRIEVAL_MIN_SIMILARITY", "0.35").strip().split("#")[0].strip() or "0.35")
+
 
 settings = Settings()

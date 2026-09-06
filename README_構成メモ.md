@@ -35,7 +35,7 @@ ai-service/
 │  ├─ models/                データの型定義（入出力の契約）
 │  ├─ services/              外部との通信係（OpenAI / LangChain / MCP）
 │  ├─ core/                  設定・ログ。config.py が .env を読む
-│  └─ data/mock_knowledge_base.py  ★ナレッジ検索のモック。RAG差し替え地点
+│  └─ data/                   検索対象データ（past_tickets.json / knowledge_articles.json）と埋め込みキャッシュ（9章）
 ├─ test_manual.py            手動実行テスト。実際にAPIを叩いて動作確認する
 ├─ requirements.txt          必要なライブラリ一覧
 ├─ .env.example              環境変数のテンプレ（これをコピーして .env を作る）
@@ -220,3 +220,21 @@ GitHub への push はまだ設定していない（バックログ No.27）。
 
 ユーザー自身が動作を確かめるための手順は
 `01_題材_トリアージAI\04_動作確認\手順_git化とコミット前テスト.html` にある。
+
+## 9. 簡易RAG（2026-09-06）
+
+回答案の生成に、似た過去チケット（30件・正解セット由来）とナレッジ記事（17件）を埋め込み検索で拾い、
+番号付きの根拠として渡す。根拠に無い電話番号・URL・金額・日付が回答に出たら致命注記（再試行1回）。
+仕様は `02_要件定義\簡易RAG_仕様.md`、限界の整理は `00_共通_運用と学習資料\RAGの範囲と限界メモ.md`。
+
+| 場所 | 役割 |
+|---|---|
+| `app/services/retrieval_service.py` | 検索係。JSON → 埋め込み（OpenAI text-embedding-3-small）→ キャッシュ → 余弦類似度で上位k件 |
+| `app/core/similarity.py` `app/core/grounding.py` | 純粋ロジック（類似度／根拠照合）。単体テストの対象 |
+| `app/data/past_tickets.json` `knowledge_articles.json` | 検索対象データ。`embeddings_cache.json` は初回実行時に自動生成・git 対象外 |
+| `app/services/context_enrichment_service.py` | 収集係。`RETRIEVAL_MODE=local`（既定）なら検索係、`mcp` なら従来の外部MCP |
+| `app/prompts/task_prompts.py: build_evidence` | 検索結果を「[T07] 類似度0.71 …」の形に整形。結果の `sources` もここで作る |
+| `app/agents/quality_evaluator_agent.py` | 回答案の評価に根拠照合を追加（`sources.text`＋問合せ文に無い具体情報→致命・修正可能） |
+| `.env` の `RETRIEVAL_MODE` `RETRIEVAL_TOP_K` `RETRIEVAL_MIN_SIMILARITY` | 既定 local／3件／0.35。閾値は動作確認で実測して調整する |
+
+検索だけ試す：`.venv\Scripts\python.exe demo_triage.py --search "問合せ文"`（LLM を呼ばない・数秒）

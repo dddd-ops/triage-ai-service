@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import json
 import os
 from dotenv import load_dotenv
 
@@ -11,10 +12,10 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from app.services.openai_service import OpenAIService
+from app.services.retrieval_service import RetrievalService
 from app.agents.task_executor_agent import TaskExecutorAgent
 from app.agents.quality_evaluator_agent import QualityEvaluatorAgent
 from app.models.agent_schemas import Task, QualityCriteria
-from app.data.mock_knowledge_base import search_knowledge_articles, get_popular_knowledge_articles
 from app.core.config import settings
 
 
@@ -71,6 +72,9 @@ async def test_classification():
         result = await executor.execute_task(task)
 
         if result.success:
+            if result.result.get("fallback") or "フォールバック" in json.dumps(result.result, ensure_ascii=False):
+                print("❌ LLM 分析が失敗しフォールバック（ルールベース／定型文）に落ちています。表示上の成功は品質を保証しません")
+                return False
             print(f"✅ カテゴリ分類成功")
             print(f"結果: {result.result}")
             return True
@@ -107,6 +111,9 @@ async def test_sentiment():
         result = await executor.execute_task(task)
 
         if result.success:
+            if result.result.get("fallback") or "フォールバック" in json.dumps(result.result, ensure_ascii=False):
+                print("❌ LLM 分析が失敗しフォールバック（ルールベース／定型文）に落ちています。表示上の成功は品質を保証しません")
+                return False
             print(f"✅ 感情分析成功")
             print(f"結果: {result.result}")
             return True
@@ -149,6 +156,9 @@ async def test_urgency():
         result = await executor.execute_task(task)
 
         if result.success:
+            if result.result.get("fallback") or "フォールバック" in json.dumps(result.result, ensure_ascii=False):
+                print("❌ LLM 分析が失敗しフォールバック（ルールベース／定型文）に落ちています。表示上の成功は品質を保証しません")
+                return False
             print(f"✅ 緊急度判定成功")
             print(f"結果: {result.result}")
             return True
@@ -173,8 +183,8 @@ async def test_response_generation():
         openai_service = OpenAIService()
         executor = TaskExecutorAgent(openai_service)
 
-        # ナレッジベースから関連記事を取得
-        knowledge_articles = search_knowledge_articles("ログイン", limit=2)
+        # 2026-09-06 簡易RAG：仮ナレッジ（mock）を廃止し検索係から取得（埋め込みAPIを1回呼ぶ）
+        knowledge_articles = RetrievalService().search_articles("ログイン", k=2)
 
         task = Task(
             id="test_response_001",
@@ -205,6 +215,9 @@ async def test_response_generation():
         result = await executor.execute_task(task)
 
         if result.success:
+            if result.result.get("fallback") or "フォールバック" in json.dumps(result.result, ensure_ascii=False):
+                print("❌ LLM 分析が失敗しフォールバック（ルールベース／定型文）に落ちています。表示上の成功は品質を保証しません")
+                return False
             print(f"✅ 回答案生成成功")
             print(f"回答: {result.result.get('response', '')[:200]}...")
             print(f"ステップ数: {len(result.result.get('steps', []))}")
@@ -264,7 +277,7 @@ async def test_quality_evaluator():
 
         print(f"✅ 品質評価成功")
         print(f"合格: {evaluation.passed}")
-        print(f"スコア: {evaluation.score}")
+        print(f"判定: {evaluation.verdict}")
         print(f"問題: {evaluation.issues}")
         return True
 
@@ -306,7 +319,7 @@ async def test_phase3_llm_evaluations():
                 check_completeness=True
             )
             eval1 = await evaluator.evaluate_result(result1, criteria, "classification")
-            print(f"✅ 一貫性チェック実行: 合格={eval1.passed}, スコア={eval1.score:.2f}")
+            print(f"✅ 一貫性チェック実行: 判定={eval1.verdict}, 致命={len(eval1.critical_issues)}件, 軽微={len(eval1.minor_issues)}件")
             if eval1.issues:
                 print(f"   問題: {eval1.issues}")
 
@@ -337,7 +350,7 @@ async def test_phase3_llm_evaluations():
                 check_completeness=True
             )
             eval2 = await evaluator.evaluate_result(result2, criteria, "response_generation")
-            print(f"✅ トーンチェック実行: 合格={eval2.passed}, スコア={eval2.score:.2f}")
+            print(f"✅ トーンチェック実行: 判定={eval2.verdict}, 致命={len(eval2.critical_issues)}件, 軽微={len(eval2.minor_issues)}件")
             if eval2.issues:
                 print(f"   問題: {eval2.issues[:2]}")  # 最初の2つだけ表示
 
@@ -357,7 +370,7 @@ async def test_phase3_llm_evaluations():
                     }
                 },
                 "knowledge_context": {
-                    "relevant_articles": search_knowledge_articles("パスワード", limit=2)
+                    "relevant_articles": RetrievalService().search_articles("パスワード", k=2)
                 }
             }
         )
@@ -371,7 +384,7 @@ async def test_phase3_llm_evaluations():
                 check_completeness=True
             )
             eval3 = await evaluator.evaluate_result(result3, criteria, "response_generation")
-            print(f"✅ 有用性チェック実行: 合格={eval3.passed}, スコア={eval3.score:.2f}")
+            print(f"✅ 有用性チェック実行: 判定={eval3.verdict}, 致命={len(eval3.critical_issues)}件, 軽微={len(eval3.minor_issues)}件")
             if eval3.issues:
                 print(f"   問題: {eval3.issues[:2]}")  # 最初の2つだけ表示
 
@@ -385,35 +398,23 @@ async def test_phase3_llm_evaluations():
         return False
 
 
-async def test_mock_knowledge_base():
-    """仮ナレッジベースの動作確認"""
+async def test_retrieval():
+    """検索係（簡易RAG）の動作確認。埋め込み API を1〜2回呼ぶ"""
     print("\n" + "=" * 60)
-    print("7. 仮ナレッジベースの動作確認")
+    print("7. 検索係（簡易RAG）の動作確認")
     print("=" * 60)
-
     try:
-        from app.data.mock_knowledge_base import (
-            search_knowledge_articles,
-            get_popular_knowledge_articles,
-            get_knowledge_articles_by_category
-        )
-
-        # 検索テスト
-        results = search_knowledge_articles("ログイン", limit=3)
-        print(f"✅ 検索結果: {len(results)}件")
-        for r in results:
-            print(f"  - {r['title']} (関連度: {r.get('relevance_score', 0):.2f})")
-
-        # 人気記事取得
-        popular = get_popular_knowledge_articles(limit=3)
-        print(f"\n✅ 人気記事: {len(popular)}件")
-        for p in popular:
-            print(f"  - {p['title']} (人気度: {p['popularity_score']:.2f})")
-
-        return True
-
+        from app.services.retrieval_service import RetrievalService
+        svc = RetrievalService()
+        res = svc.search("CSVをダウンロードしたい")
+        print(f"✅ 類似チケット: {len(res['tickets'])}件 / ナレッジ: {len(res['articles'])}件")
+        for t in res["tickets"]:
+            print(f"  - [{t['id']}] {t['similarity']:.2f} {t['title']}")
+        for a in res["articles"]:
+            print(f"  - [{a['id']}] {a['similarity']:.2f} {a['title']}")
+        return bool(res["tickets"] or res["articles"])
     except Exception as e:
-        print(f"❌ 仮ナレッジベースエラー: {e}")
+        print(f"❌ 検索係エラー: {e}")
         import traceback
         traceback.print_exc()
         return False
@@ -544,8 +545,8 @@ async def test_langgraph_integration():
                     print(f"   再試行回数: {classification_result.get('retry_count', 0)}")
                     return True
                 else:
-                    print(f"   ⚠️  分類は失敗しましたが、フォールバック機能が動作しています")
-                    return True  # フォールバック機能の確認として成功
+                    print(f"   ❌ 分類が失敗しフォールバックに落ちました（フォールバック発動は成功ではない・No.30）")
+                    return False
             else:
                 print(f"   ⚠️  結果が取得できませんでした")
                 return False
@@ -587,7 +588,7 @@ async def main():
 
     # 各テストを実行
     results.append(("OpenAI Service", await test_openai_service()))
-    results.append(("Mock Knowledge Base", await test_mock_knowledge_base()))
+    results.append(("Retrieval (簡易RAG)", await test_retrieval()))
     results.append(("Classification", await test_classification()))
     results.append(("Sentiment", await test_sentiment()))
     results.append(("Urgency", await test_urgency()))

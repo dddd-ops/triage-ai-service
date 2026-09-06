@@ -5,6 +5,7 @@
   .venv\\Scripts\\python.exe demo_triage.py "件名" "問合せ本文"    … 自分の文を1件流す
   .venv\\Scripts\\python.exe demo_triage.py --types classification,urgency   … 分析の種類を絞る
   .venv\\Scripts\\python.exe demo_triage.py --verbose             … 内部ログ（INFO）も表示する
+  .venv\\Scripts\\python.exe demo_triage.py --search "問合せ本文"   … 検索だけ試す（LLMを呼ばない・数秒）
 
 結果は画面に出すと同時に ..\\04_動作確認\\実行ログ\\ に Markdown で保存する（後から見返す・共有する用）。
 
@@ -67,6 +68,11 @@ def fmt_result(t: str, r: dict) -> list[str]:
         lines.append(f"  困りごと: {out.get('key_concerns')}")
     elif t == "response_generation":
         lines.append(f"  トーン: {out.get('tone')}  想定解決時間: {out.get('estimated_resolution_time')}")
+        srcs = out.get("sources") or []
+        if srcs:
+            lines.append("  根拠: " + " / ".join(f"[{s['id']}] {s['similarity']:.2f} {s['title']}" for s in srcs))
+        else:
+            lines.append("  根拠: なし（類似度が閾値未満、または検索が失敗）")
         lines.append(f"  本文: {out.get('response')}")
         for i, s in enumerate(out.get("steps") or [], 1):
             lines.append(f"    手順{i}: {s}")
@@ -81,6 +87,26 @@ def fmt_result(t: str, r: dict) -> list[str]:
     for h in q.get("hints") or []:
         lines.append(f"    軽微の参考: {h}")
     return lines
+
+
+def search_only(query: str):
+    """LLM を呼ばず、検索係の結果だけを見る（何が根拠として拾われるかを安く確かめる）"""
+    from app.services.retrieval_service import RetrievalService
+    from app.core.config import settings
+    svc = RetrievalService()
+    res = svc.search(query)
+    print(f"問合せ: {query}")
+    print(f"設定: 上位{settings.RETRIEVAL_TOP_K}件・類似度{settings.RETRIEVAL_MIN_SIMILARITY}以上・{settings.EMBEDDING_MODEL}")
+    print("--- 類似チケット")
+    for t in res["tickets"] or [{}]:
+        if not t:
+            print("  該当なし"); break
+        print(f"  [{t['id']}] {t['similarity']:.2f} {t['title']}  → 当時の解決: {t['resolution_summary'][:60]}…")
+    print("--- ナレッジ記事")
+    for a in res["articles"] or [{}]:
+        if not a:
+            print("  該当なし"); break
+        print(f"  [{a['id']}] {a['similarity']:.2f} {a['title']}  （更新 {a['updated_at']}）")
 
 
 async def run(cases, types, verbose):
@@ -137,7 +163,12 @@ def main():
     p.add_argument("body", nargs="?", help="問合せ本文")
     p.add_argument("--types", default=",".join(ALL_TYPES), help="カンマ区切り: " + ",".join(ALL_TYPES))
     p.add_argument("--verbose", action="store_true", help="内部ログ（INFO）も表示")
+    p.add_argument("--search", metavar="問合せ文", help="検索だけ試す（LLMを呼ばない）")
     a = p.parse_args()
+    if a.search:
+        configure_logging("INFO" if a.verbose else "ERROR")
+        search_only(a.search)
+        return
     types = [t.strip() for t in a.types.split(",") if t.strip()]
     bad = [t for t in types if t not in ALL_TYPES]
     if bad:

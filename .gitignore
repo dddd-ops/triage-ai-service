@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# 埋め込みキャッシュ（初回実行時に自動生成される。文書が変われば自動で再計算）
+app/data/embeddings_cache.json
+
 # Python
 __pycache__/
 .pytest_cache/

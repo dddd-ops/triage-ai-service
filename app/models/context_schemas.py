@@ -34,9 +34,11 @@ class TicketContext(BaseModel):
 
 
 class SimilarTicketInfo(BaseModel):
-    """類似チケット情報"""
-    id: int
+    """類似チケット情報（2026-09-06 簡易RAG：id を文字列化し content・category を追加）"""
+    id: str
     title: str
+    content: str = ""
+    category: Optional[str] = None
     resolution_summary: Optional[str] = None
     resolution_time_hours: Optional[float] = None
     similarity_score: float

@@ -120,7 +120,7 @@ Return a JSON object with the following structure:
 {{{{
     "overall_score": -1.0 to 1.0 (negative to positive),
     "label": "one of {labels_str}",
-    "key_concerns": ["list of specific concerns or issues mentioned"],
+    "key_concerns": ["list of specific concerns or issues mentioned, written in Japanese（日本語で書く）"],
     "emotional_tone": "brief description of the emotional tone in Japanese"
 }}}}
 
@@ -221,6 +221,40 @@ Content: {ticket_content}
         return "\n".join(context_parts) if context_parts else ""
 
 
+def build_evidence(context: Dict[str, Any]) -> tuple[str, List[Dict[str, Any]]]:
+    """検索結果（類似チケット・ナレッジ記事）を、回答案プロンプトに渡す番号付きの根拠テキストと
+    sources（結果に同梱し、評価側の根拠照合と担当者の原文確認に使う）に整形する。
+    根拠：02_要件定義/簡易RAG_仕様.md 6.1・6.3
+
+    2026-09-06 簡易RAG。旧仕様（先頭200文字の切り詰め・部分文字列一致の仮ナレッジ）を置き換えた。"""
+    context = context or {}
+    lines: List[str] = []
+    sources: List[Dict[str, Any]] = []
+
+    for t in (context.get("similar_tickets") or []):
+        sim = float(t.get("similarity_score", t.get("similarity", 0.0)) or 0.0)
+        text = f"{t.get('title', '')}\n{t.get('content', '')}\n{t.get('resolution_summary') or ''}"
+        lines.append(f"[{t.get('id')}] 類似度{sim:.2f} 過去チケット「{t.get('title', '')}」")
+        lines.append(f"  問合せ: {t.get('content', '')}")
+        if t.get("resolution_summary"):
+            lines.append(f"  当時の解決: {t['resolution_summary']}")
+        sources.append({"id": t.get("id"), "kind": "ticket", "title": t.get("title", ""),
+                        "similarity": round(sim, 3), "text": text})
+
+    knowledge = context.get("knowledge_context") or {}
+    for a in (knowledge.get("relevant_articles") or []):
+        sim = float(a.get("similarity", a.get("relevance_score", 0.0)) or 0.0)
+        text = f"{a.get('title', '')}\n{a.get('content', '')}"
+        lines.append(f"[{a.get('id')}] 類似度{sim:.2f} ナレッジ「{a.get('title', '')}」")
+        lines.append("  " + str(a.get("content", "")).replace("\n", "\n  "))
+        sources.append({"id": a.get("id"), "kind": "article", "title": a.get("title", ""),
+                        "similarity": round(sim, 3), "text": text})
+
+    if not sources:
+        return ("参考にできる根拠はありません。一般的な案内にとどめ、具体的な連絡先・金額・日付は書かないでください。", [])
+    return ("参考にできる根拠（類似度が高い順）:\n" + "\n".join(lines), sources)
+
+
 class ResponseGenerationPromptTemplate:
     """回答案生成用プロンプトテンプレート"""
 
@@ -236,6 +270,8 @@ class ResponseGenerationPromptTemplate:
 4. 必要に応じて、類似チケットの解決策やナレッジベース記事を参照
 5. 追加のサポートが必要な場合は、次のステップを提示
 6. 日本語で回答
+7. 根拠に書かれていない電話番号・URL・金額・日付は書かない。必要だが分からない場合は「担当者が確認してご連絡します」と書く
+8. 手順や案内には、どの根拠に基づくかを [KB-005] のように末尾に示す。根拠が無い一般論には付けない
 
 Return a JSON object with the following structure:
 {{
@@ -243,7 +279,7 @@ Return a JSON object with the following structure:
     "tone": "empathetic|professional|friendly",
     "steps": ["step 1", "step 2", ...],
     "next_actions": ["suggested next actions"],
-    "estimated_resolution_time": "estimated time to resolve",
+    "estimated_resolution_time": "estimated time to resolve, 日本語で（例: 1〜2営業日）",
     "confidence": 0.0-1.0
 }}"""
 
@@ -262,39 +298,19 @@ Return a JSON object with the following structure:
 
     @staticmethod
     def format_context(context: Dict[str, Any]) -> str:
-        """コンテキスト情報をフォーマット"""
-        context_parts = []
-
-        if context:
-            # 顧客情報
-            customer_context = context.get("customer_context", {})
-            if customer_context.get("profile"):
-                profile = customer_context["profile"]
-                customer_info = f"""
-顧客情報:
-- 名前: {profile.get('name', 'Unknown')}
-- 会社: {profile.get('company', 'Unknown')}
-- ティア: {profile.get('tier', 'standard')}
-- 満足度スコア: {profile.get('satisfaction_score', 0.0)}
-"""
-                context_parts.append(customer_info)
-
-            # 類似チケットの解決策
-            similar_tickets = context.get("similar_tickets", [])
-            if similar_tickets:
-                similar_info = "\n類似チケットの解決策:\n"
-                for ticket in similar_tickets[:3]:  # 最大3件
-                    if ticket.get("resolution_summary"):
-                        similar_info += f"- {ticket.get('title', 'Unknown')}: {ticket.get('resolution_summary', '')}\n"
-                context_parts.append(similar_info)
-
-            # ナレッジベース記事
-            knowledge_context = context.get("knowledge_context", {})
-            relevant_articles = knowledge_context.get("relevant_articles", [])
-            if relevant_articles:
-                knowledge_info = "\n関連ナレッジベース記事:\n"
-                for article in relevant_articles[:3]:
-                    knowledge_info += f"- {article.get('title', 'Unknown')}: {article.get('content', '')[:200]}...\n"
-                context_parts.append(knowledge_info)
-
-        return "".join(context_parts) if context_parts else ""
+        """顧客情報と、番号付きの根拠（build_evidence）をプロンプト用に整形する"""
+        parts: List[str] = []
+        context = context or {}
+        customer_context = context.get("customer_context") or {}
+        if customer_context.get("profile"):
+            profile = customer_context["profile"]
+            parts.append(
+                "\n顧客情報:\n"
+                f"- 名前: {profile.get('name', 'Unknown')}\n"
+                f"- 会社: {profile.get('company', 'Unknown')}\n"
+                f"- ティア: {profile.get('tier', 'standard')}\n"
+                f"- 満足度スコア: {profile.get('satisfaction_score', 0.0)}\n"
+            )
+        evidence_text, _ = build_evidence(context)
+        parts.append("\n" + evidence_text + "\n")
+        return "".join(parts)

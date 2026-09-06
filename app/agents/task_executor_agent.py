@@ -17,7 +17,8 @@ from app.prompts.task_prompts import (
     ClassificationPromptTemplate,
     SentimentPromptTemplate,
     UrgencyPromptTemplate,
-    ResponseGenerationPromptTemplate
+    ResponseGenerationPromptTemplate,
+    build_evidence
 )
 
 
@@ -58,7 +59,7 @@ class TaskExecutorAgent:
             elif task.type == "similar_tickets":
                 result = await self._execute_similar_tickets(task, prompt)
             elif task.type == "response_generation":
-                result = await self._execute_response_generation(task, prompt)
+                result = await self._execute_response_generation(task, prompt, feedback)
             elif task.type == "comprehensive":
                 result = await self._execute_comprehensive(task, prompt)
             else:
@@ -365,7 +366,8 @@ The label must match the score range:
                 "overall_score": 0.0,
                 "label": "neutral",
                 "key_concerns": [],
-                "emotional_tone": "分析できませんでした"
+                "emotional_tone": "分析できませんでした",
+                "fallback": True,  # LLM失敗時のフォールバックであることを機械で判別するための印・No.30
             }
 
     async def _execute_urgency(self, task: Task, prompt: str) -> Dict[str, Any]:
@@ -481,154 +483,64 @@ Content: {task.ticket_content}
             # フォールバック: ルールベース判定
             return self._fallback_urgency(task, customer_tier)
 
-    async def _execute_response_generation(self, task: Task, prompt: str) -> Dict[str, Any]:
-        """回答案生成タスク実行（LLM使用、LangChain対応）"""
+    async def _execute_response_generation(
+        self, task: Task, prompt: str, feedback: Optional[AgentFeedback] = None
+    ) -> Dict[str, Any]:
+        """回答案生成（2026-09-06 簡易RAG）。
+        収集係が入れた検索結果を番号付きの根拠として渡し、結果に sources を同梱する。
+        旧実装の仮ナレッジ（モック知識ベースモジュール）参照と先頭200文字の切り詰めは廃止。"""
         from app.core.quality_config import QUALITY_THRESHOLDS
-        from app.data.mock_knowledge_base import (
-            get_knowledge_articles_by_category,
-            search_knowledge_articles,
-            get_popular_knowledge_articles
-        )
+
+        context = task.context or {}
+        evidence_text, sources = build_evidence(context)
+
+        # 再試行時：前回の指摘（根拠のない具体情報 など）を必ず直す指示として添える
+        feedback_text = ""
+        if feedback and not feedback.passed and feedback.specific_issues:
+            feedback_text = "\n\n前回の回答案への指摘（必ず直すこと）:\n" + "\n".join(
+                f"- {issue}" for issue in feedback.specific_issues
+            )
 
         try:
-            # LangChainを使用する場合
-            if settings.USE_LANGCHAIN and hasattr(self.openai_service, 'langchain_service'):
-                # プロンプトテンプレートを作成
+            if settings.USE_LANGCHAIN and hasattr(self.openai_service, "langchain_service"):
                 prompt_template = ResponseGenerationPromptTemplate.create()
-
-                # コンテキスト情報をフォーマット
-                context_info = ResponseGenerationPromptTemplate.format_context(task.context or {})
-
-                # ナレッジベース記事がコンテキストにない場合は検索
-                if task.context:
-                    knowledge_context = task.context.get("knowledge_context", {})
-                    relevant_articles = knowledge_context.get("relevant_articles", [])
-                    if not relevant_articles:
-                        articles = search_knowledge_articles(task.ticket_content, limit=3)
-                        if articles:
-                            knowledge_info = "\n関連ナレッジベース記事:\n"
-                            for article in articles:
-                                knowledge_info += f"- {article['title']}: {article['content'][:200]}...\n"
-                            context_info += knowledge_info
-
-                # LangChainチェーンを実行
+                context_info = ResponseGenerationPromptTemplate.format_context(context) + feedback_text
                 response = await self.openai_service.langchain_service.invoke_chain(
                     prompt_template=prompt_template,
                     input_variables={
                         "ticket_title": task.ticket_title,
                         "ticket_content": task.ticket_content,
-                        "context_info": context_info
+                        "context_info": context_info,
                     },
-                    temperature=0.3,  # 回答案生成は少し創造性を許容
-                    max_tokens=1500
+                    temperature=0.3,
+                    max_tokens=1500,
                 )
             else:
-                # 既存の方法（フォールバック）
-                # コンテキスト情報を収集
-                context_parts = []
-
-                # 顧客情報
-                customer_info = ""
-                if task.context:
-                    customer_context = task.context.get("customer_context", {})
-                    if customer_context.get("profile"):
-                        profile = customer_context["profile"]
-                        customer_info = f"""
-顧客情報:
-- 名前: {profile.get('name', 'Unknown')}
-- 会社: {profile.get('company', 'Unknown')}
-- ティア: {profile.get('tier', 'standard')}
-- 満足度スコア: {profile.get('satisfaction_score', 0.0)}
-"""
-                        context_parts.append(customer_info)
-
-                    # 類似チケットの解決策
-                    similar_tickets = task.context.get("similar_tickets", [])
-                    if similar_tickets:
-                        similar_info = "\n類似チケットの解決策:\n"
-                        for ticket in similar_tickets[:3]:  # 最大3件
-                            if ticket.get("resolution_summary"):
-                                similar_info += f"- {ticket.get('title', 'Unknown')}: {ticket.get('resolution_summary', '')}\n"
-                        context_parts.append(similar_info)
-
-                    # ナレッジベース記事
-                    knowledge_context = task.context.get("knowledge_context", {})
-                    relevant_articles = knowledge_context.get("relevant_articles", [])
-                    if not relevant_articles:
-                        # ナレッジベースから検索（仮データ使用）
-                        articles = search_knowledge_articles(task.ticket_content, limit=3)
-                        if articles:
-                            knowledge_info = "\n関連ナレッジベース記事:\n"
-                            for article in articles:
-                                knowledge_info += f"- {article['title']}: {article['content'][:200]}...\n"
-                            context_parts.append(knowledge_info)
-                    else:
-                        knowledge_info = "\n関連ナレッジベース記事:\n"
-                        for article in relevant_articles[:3]:
-                            knowledge_info += f"- {article.get('title', 'Unknown')}: {article.get('content', '')[:200]}...\n"
-                        context_parts.append(knowledge_info)
-
-                # プロンプト構築
-                system_prompt = """You are a helpful customer support agent. Generate empathetic, clear, and actionable responses to customer support tickets. Use the provided context (customer information, similar ticket resolutions, knowledge base articles) to create helpful responses."""
-
-                user_prompt = f"""
-以下のサポートチケットに対して、共感的で具体的な回答を生成してください。
+                system_prompt = ResponseGenerationPromptTemplate.create().messages[0].prompt.template.replace("{{", "{").replace("}}", "}")
+                user_prompt = f"""以下のサポートチケットに対して、共感的で具体的な回答を生成してください。
 
 チケット:
 タイトル: {task.ticket_title}
 内容: {task.ticket_content}
 
-{"".join(context_parts)}
-
-回答の要件:
-1. 共感的なトーンで始める（顧客の感情に寄り添う）
-2. 問題を理解していることを示す
-3. 具体的な解決手順を提供（ステップバイステップ）
-4. 必要に応じて、類似チケットの解決策やナレッジベース記事を参照
-5. 追加のサポートが必要な場合は、次のステップを提示
-6. 日本語で回答
-
-Return a JSON object with the following structure:
-{{
-    "response": "complete response text in Japanese",
-    "tone": "empathetic|professional|friendly",
-    "steps": ["step 1", "step 2", ...],
-    "next_actions": ["suggested next actions"],
-    "estimated_resolution_time": "estimated time to resolve",
-    "confidence": 0.0-1.0
-}}
+{ResponseGenerationPromptTemplate.format_context(context)}{feedback_text}
 """
-
-                messages = [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ]
-
                 response = await self.openai_service.chat_completion_json(
-                    messages=messages,
-                    temperature=0.3,  # 回答案生成は少し創造性を許容
-                    max_tokens=1500
+                    messages=[{"role": "system", "content": system_prompt},
+                              {"role": "user", "content": user_prompt}],
+                    temperature=0.3,
+                    max_tokens=1500,
                 )
 
-            # バリデーション
             if "response" not in response:
                 raise ValueError("Missing 'response' in response")
-
             response_text = response["response"]
 
-            # 長さチェック
             min_length = QUALITY_THRESHOLDS["response_generation"]["min_length"]
             max_length = QUALITY_THRESHOLDS["response_generation"]["max_length"]
-
             if len(response_text) < min_length:
-                self.logger.warning(
-                    "Response too short, regenerating",
-                    length=len(response_text),
-                    min_length=min_length
-                )
-                # 短すぎる場合は再生成を試みる（簡易版）
+                self.logger.warning("Response too short", length=len(response_text), min_length=min_length)
                 response_text += "\n\n追加のサポートが必要な場合は、お気軽にお問い合わせください。"
-
             if len(response_text) > max_length:
                 response_text = response_text[:max_length] + "..."
 
@@ -638,19 +550,21 @@ Return a JSON object with the following structure:
                 "steps": response.get("steps", []),
                 "next_actions": response.get("next_actions", []),
                 "estimated_resolution_time": response.get("estimated_resolution_time", "不明"),
-                "confidence": float(response.get("confidence", 0.8))
+                "confidence": float(response.get("confidence", 0.8)),
+                "sources": sources,
             }
 
         except Exception as e:
             self.logger.error("Response generation failed", error=str(e))
-            # フォールバック: 簡易回答
             return {
                 "response": f"お問い合わせいただき、ありがとうございます。\n\n「{task.ticket_title}」について確認いたします。\n\n詳細を確認の上、改めてご連絡いたします。\n\nご不便をおかけして申し訳ございません。",
                 "tone": "professional",
                 "steps": ["お問い合わせ内容を確認", "担当者に引き継ぎ", "回答を準備"],
                 "next_actions": ["サポートチームからの連絡をお待ちください"],
-                "estimated_resolution_time": "1-2営業日",
-                "confidence": 0.5
+                "estimated_resolution_time": "1〜2営業日",
+                "confidence": 0.5,
+                "sources": sources,
+                "fallback": True,  # LLM失敗時のフォールバックであることを機械で判別するための印・No.30
             }
 
     async def _execute_similar_tickets(self, task: Task, prompt: str) -> Dict[str, Any]:
@@ -671,7 +585,9 @@ Find similar tickets. Return a JSON array with objects containing:
             for ticket in task.context["similar_tickets"]:
                 similar_tickets.append({
                     "id": ticket.get("id", 0),
-                    "ticket_number": f"T-{ticket.get('id', 0):06d}",
+                    # 2026-09-06 修正: SimilarTicketInfo.id は既に "T07" 形式の文字列なので
+                    # 数値フォーマット（:06d）はせずそのまま使う（以前は int 前提で ValueError になっていた）
+                    "ticket_number": str(ticket.get("id", "")),
                     "title": ticket.get("title", ""),
                     "similarity_score": ticket.get("similarity_score", 0.0)
                 })
@@ -741,7 +657,8 @@ Find similar tickets. Return a JSON array with objects containing:
         return {
             "category": category,
             "confidence": 0.6,  # フォールバックは低めの信頼度
-            "reasoning": "ルールベース分類（LLM分析失敗時のフォールバック）"
+            "reasoning": "ルールベース分類（LLM分析失敗時のフォールバック）",
+            "fallback": True,  # LLM失敗時のフォールバックであることを機械で判別するための印・No.30
         }
 
     def _fallback_urgency(self, task: Task, customer_tier: str) -> Dict[str, Any]:
@@ -774,5 +691,6 @@ Find similar tickets. Return a JSON array with objects containing:
             "score": urgency_score,
             "level": level,
             "business_impact": "ルールベース判定（LLM分析失敗時のフォールバック）",
-            "factors": ["customer_tier", "keyword_analysis"]
+            "factors": ["customer_tier", "keyword_analysis"],
+            "fallback": True,  # LLM失敗時のフォールバックであることを機械で判別するための印・No.30
         }
