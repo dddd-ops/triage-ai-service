@@ -6,3 +6,7 @@ pytest==9.1.1
 
 # コミット前の自動チェック（フック管理）
 pre-commit==4.6.2
+
+# 衛生チェックの部品（.pre-commit-config.yaml から python -m で呼ぶ。
+# 取り寄せ版の起動用 exe が Windows のアプリケーション制御に止められるため、.venv に入れて使う）
+pre-commit-hooks==5.0.0

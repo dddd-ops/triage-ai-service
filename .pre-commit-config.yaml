@@ -4,24 +4,60 @@
 #
 # 方針：コミット前は「速い層」だけを置く。精度評価（正解セットとの答え合わせ）は
 # 時間と API 料金がかかるため、ここではなくレビュー時のゲートに残す。
+#
+# 2026-11-25 変更：標準の衛生チェックを「外部の共通部品を取り寄せる形」から
+# 「手元の .venv に入れた同じ部品を python -m で呼ぶ形」に変えた。
+# 理由：取り寄せた部品の起動用 exe（check-json.exe など）が Windows の
+# アプリケーション制御に止められ（WinError 4551）、コミットが通らなくなったため。
+# チェックの中身（pre-commit-hooks 5.0.0）は変えていない。
+# 部品の導入: .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 
 repos:
-  # --- 標準の衛生チェック（外部の共通部品）---
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
-    hooks:
-      - id: detect-private-key        # 秘密鍵らしき文字列の検出
-      - id: check-added-large-files   # 巨大ファイルの誤コミット防止
-        args: ["--maxkb=1024"]
-      - id: check-merge-conflict      # 衝突マーカーの残骸検出
-      - id: check-json
-      - id: check-yaml
-      - id: end-of-file-fixer         # ファイル末尾の改行を揃える
-      - id: trailing-whitespace       # 行末の余分な空白を削る
-
-  # --- この案件固有のチェック（手元で完結）---
   - repo: local
     hooks:
+      # --- 標準の衛生チェック（pre-commit-hooks 5.0.0 を .venv から呼ぶ）---
+      - id: detect-private-key        # 秘密鍵らしき文字列の検出
+        name: detect private key
+        entry: '".venv\Scripts\python.exe" -m pre_commit_hooks.detect_private_key'
+        language: system
+        types: [text]
+
+      - id: check-added-large-files   # 巨大ファイルの誤コミット防止
+        name: check for added large files
+        entry: '".venv\Scripts\python.exe" -m pre_commit_hooks.check_added_large_files --maxkb=1024'
+        language: system
+
+      - id: check-merge-conflict      # 衝突マーカーの残骸検出
+        name: check for merge conflicts
+        entry: '".venv\Scripts\python.exe" -m pre_commit_hooks.check_merge_conflict'
+        language: system
+        types: [text]
+
+      - id: check-json
+        name: check json
+        entry: '".venv\Scripts\python.exe" -m pre_commit_hooks.check_json'
+        language: system
+        types: [json]
+
+      - id: check-yaml
+        name: check yaml
+        entry: '".venv\Scripts\python.exe" -m pre_commit_hooks.check_yaml'
+        language: system
+        types: [yaml]
+
+      - id: end-of-file-fixer         # ファイル末尾の改行を揃える
+        name: fix end of files
+        entry: '".venv\Scripts\python.exe" -m pre_commit_hooks.end_of_file_fixer'
+        language: system
+        types: [text]
+
+      - id: trailing-whitespace       # 行末の余分な空白を削る
+        name: trim trailing whitespace
+        entry: '".venv\Scripts\python.exe" -m pre_commit_hooks.trailing_whitespace_fixer'
+        language: system
+        types: [text]
+
+      # --- この案件固有のチェック（手元で完結）---
       # .env（APIキー入り）の混入を止める。.gitignore を強制解除された場合の二重の網。
       - id: block-env-files
         name: "秘密情報ファイル(.env)の混入をブロック"
