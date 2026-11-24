@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Literal, Dict, Any, Optional, List
 from datetime import datetime
 
@@ -18,6 +18,9 @@ class Task(BaseModel):
 
 class TaskResult(BaseModel):
     """タスク実行結果"""
+    # model_used という項目名が pydantic の予約接頭辞（model_）に当たるため、警告を止める宣言
+    model_config = ConfigDict(protected_namespaces=())
+
     task_id: str
     success: bool
     result: Optional[Dict[str, Any]] = None

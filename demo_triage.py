@@ -119,11 +119,22 @@ async def run(cases, types, verbose):
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_path = LOG_DIR / f"{stamp}.md"
-    md = [f"# 動作確認ログ {stamp}", "", f"分析の種類: {', '.join(types)}", ""]
+    from app.core.config import settings
+    from app.core.quality_config import OPENAI_CONFIG
+    # 分類の呼び先（第2期-4）。bedrock なら分類だけ Claude、それ以外の分析は OpenAI のまま
+    if settings.CLASSIFICATION_PROVIDER == "bedrock":
+        provider_line = f"分類の呼び先: Bedrock {settings.BEDROCK_MODEL_ID}（{settings.BEDROCK_REGION}）／他の分析: OpenAI {OPENAI_CONFIG['model']}"
+    elif settings.CLASSIFICATION_PROVIDER == "anthropic":
+        provider_line = f"分類の呼び先: Claude API {settings.ANTHROPIC_MODEL_ID}／他の分析: OpenAI {OPENAI_CONFIG['model']}"
+    else:
+        provider_line = f"分類の呼び先: OpenAI {OPENAI_CONFIG['model']}（他の分析も同じ）"
+    md = [f"# 動作確認ログ {stamp}", "", f"分析の種類: {', '.join(types)}", provider_line, ""]
 
     def emit(line=""):
         print(line)
         md.append(line)
+
+    print(provider_line)
 
     for i, (title, body) in enumerate(cases, start=1):
         emit("=" * 72)

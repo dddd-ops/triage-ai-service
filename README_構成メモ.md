@@ -238,3 +238,91 @@ GitHub への push はまだ設定していない（バックログ No.27）。
 | `.env` の `RETRIEVAL_MODE` `RETRIEVAL_TOP_K` `RETRIEVAL_MIN_SIMILARITY` | 既定 local／3件／0.40（2026-09-06 第2期-2 の動作確認で 0.35 から引き上げ。経緯は 04_動作確認 の RAG 手順書） |
 
 検索だけ試す：`.venv\Scripts\python.exe demo_triage.py --search "問合せ文"`（LLM を呼ばない・数秒）
+
+## 10. Bedrock 載せ替え（2026-09-14・第2期-4）
+
+分類だけを OpenAI から Amazon Bedrock の Claude に差し替えられるようにした。`.env` の `CLASSIFICATION_PROVIDER=bedrock` で切り替わり、
+緊急度・感情・回答案・品質評価は従来どおり OpenAI を使う。手順書は `04_動作確認\動作確認_第2期_Bedrock_手順と結果.html`、
+精度の比較表は `03_評価_正解セット\答え合わせ_第3回_OpenAI対Bedrock.md`（スクリプトが生成）。
+
+### 差し替え箇所
+
+| 場所 | 役割 |
+|---|---|
+| `app/core/config.py` | `CLASSIFICATION_PROVIDER`（openai／bedrock）、`BEDROCK_MODEL_ID`、`BEDROCK_REGION`、`BEDROCK_MAX_TOKENS` を追加 |
+| `app/services/bedrock_service.py` | 新規。Bedrock の Claude を呼ぶ係。OpenAI 経路と同じ分類プロンプト（`ClassificationPromptTemplate`）を system／user の文字列に展開し、応答本文から JSON を取り出す |
+| `app/agents/task_executor_agent.py` | 分類の冒頭に分岐を1つ追加。`bedrock` なら bedrock_service を呼び、以降のカテゴリ検査・信頼度の丸めは共通。使ったモデルと消費トークンを `TaskResult.model_used` `tokens_used` に載せる |
+| `scripts/compare_classification.py` | 新規。正解セット30件を流して一致率・時間・費用を JSON に保存し、`--report` で比較表（md）を生成 |
+| `demo_triage.py` | 実行ログの冒頭に分類の呼び先とモデル名を1行出す |
+| `requirements.txt` `.env.example` | `anthropic[bedrock]==1.5.0`（boto3 同梱）と設定項目の説明 |
+
+司令塔（orchestrator）・LangGraph の経路・評価器は触っていない。Bedrock 側が失敗したときの振る舞いも OpenAI 経路と同じで、
+例外を握ってルールベースのフォールバック（`reasoning` に「フォールバック」）に落ちる。
+
+### 認証
+
+| 項目 | 内容 |
+|---|---|
+| アカウント | 自分の AWS アカウント（[AWS アカウントのメール]）。KnowledgeBases・Agents・Provisioned Throughput は使わない |
+| 資格情報 | IAM ユーザーのアクセスキー（`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`）。`.env` に置けば `load_dotenv` で環境変数に入り、SDK が拾う。AWS CLI の `aws configure` で `~/.aws` に置いてもよい。ルートユーザーのキーは作らない |
+| 権限 | 新エンドポイント（bedrock-mantle）の `bedrock-mantle:CreateInference`。学習用途なら管理ポリシー `AmazonBedrockFullAccess` で足りるかを先に試す（新エンドポイントの権限を含むかは**未確認**） |
+| モデルアクセス | AWS コンソール → Bedrock → Model access で Anthropic モデルを有効化。Sonnet 5・Haiku 4.5・Opus 4.8 は全顧客に開放、Opus 5 はアクセス条件あり（公式ページ「Access」節） |
+| リージョン | 東京 `ap-northeast-1`（グローバル経路。料金の上乗せなし）。接続先は `https://bedrock-mantle.ap-northeast-1.api.aws/anthropic` |
+| SDK | `anthropic` 1.5.0 の `AsyncAnthropicBedrockMantle`。`anthropic.` 接頭辞つきモデルID（例 `anthropic.claude-opus-5`）を渡す。旧方式（`AnthropicBedrock`＝InvokeModel・ARN 形式のID）は使わない |
+
+資格情報が無い状態で流すと `Could not resolve AWS credentials from session` のエラーがログに出て、分類はフォールバックに落ちる
+（`04_動作確認\実行ログ\分類比較_資格情報なし確認_20260914_030409.json` に実例）。
+
+### コスト（2026-09-14 時点の公表単価。USD／100万トークン。Bedrock グローバル経路は Anthropic 直販と同額、リージョン固定は +10%）
+
+| モデル | 入力 | 出力 | 30件の見積もり（入力 約1,400トークン／件・出力 約70トークン／件） |
+|---|---|---|---|
+| gpt-3.5-turbo（現行の実モデル・下記の発見を参照） | $0.50 | $1.50 | $0.024 ≈ 3.7円（実測） |
+| gpt-4o-mini | $0.15 | $0.60 | $0.007 ≈ 1.0円（実測） |
+| anthropic.claude-haiku-4-5 | $1 | $5 | 約 $0.05 ≈ 8円 |
+| anthropic.claude-sonnet-5 | $2 | $10 | 約 $0.10 ≈ 15円 |
+| anthropic.claude-opus-5（既定） | $5 | $25 | 約 $0.26 ≈ 40円 |
+
+Claude 4.7 以降はトークナイザが変わり同じ文で約3割トークンが増える。上の見積もりはその分を含めた概算。実測は応答の `usage` から取れる
+（比較スクリプトが JSON に記録する）。単価は `scripts/compare_classification.py` 冒頭の `PRICE_USD_PER_MTOK` に置き、変わったらそこを直す。
+
+### 制約（OpenAI 経路との違い）
+
+| 項目 | OpenAI 経路 | Bedrock 経路 | 影響 |
+|---|---|---|---|
+| 出力形式の強制 | JSON モード | 無し（構造化出力は Bedrock 非対応）。指示文＋本文からの取り出し | 取り出し失敗はフォールバックに落ちる。テストで3形式（素のJSON／コードフェンス／前後に文章）を確認済み |
+| temperature | 0.0 固定 | 渡せない（Claude 5 系は 400 エラー） | 同じ入力で判定が揺れ得る。比較では2回流して確かめる |
+| 思考（thinking） | 無し | Opus 5 は既定で適応的に思考する。思考分も出力トークンに数えるため `BEDROCK_MAX_TOKENS` は 2048 | 費用と時間が OpenAI より増える |
+| 認証 | API キー1本 | AWS の資格情報＋IAM 権限＋モデルアクセスの有効化 | 準備が3段階。手順書 02 節 |
+| 使えない機能 | — | Batches API・構造化出力・Files API・サーバー側ツール・Managed Agents | 本題材では未使用のため影響なし |
+| 再試行 | 自前（指数バックオフ） | SDK 既定（2回） | — |
+
+### 精度の比較（2026-09-14 時点。Bedrock 側は AWS 資格情報を置いてから実行）
+
+| 呼び先：モデル | 一致 | 平均秒/件 | 30件の費用 |
+|---|---|---|---|
+| OpenAI：gpt-3.5-turbo | 30/30 | 1.9 | $0.024 |
+| OpenAI：gpt-4o-mini | 29/30（T21 操作研修 → other） | 1.5 | $0.007 |
+| Bedrock：anthropic.claude-opus-5 | 未実行（手順書 03 節のコマンドで埋まる） | — | — |
+
+### 発見：LangChain 経路の実モデルは gpt-3.5-turbo だった（要対処・バックログ No.71）
+
+`.env` の `OPENAI_MODEL=gpt-4o-mini` は `settings.OPENAI_MODEL` に読まれるが、LangChain 経路（`langchain_service.py`）は
+`app/core/quality_config.py` の `OPENAI_CONFIG["model"]`（`gpt-3.5-turbo` 固定）を使っており、`.env` の値は効いていない。
+2026-09-14 に直接呼んで確認したところ、返ってきたモデル名は `gpt-3.5-turbo-0125` だった。第1期・第2期の資料で「gpt-4o-mini」と書いた
+結果は、実際には gpt-3.5-turbo の結果である（Dify 再現だけは DSL で gpt-4o-mini を明示していたため gpt-4o-mini）。
+比較表には両方のモデルを並べた。直すなら `OPENAI_CONFIG["model"]` を `settings.OPENAI_MODEL` から取るように変え、緊急度・感情・回答案の
+回帰確認をしてから切り替える（このセッションでは差し替え対象を分類に限るため未修正）。
+
+### 追記（2026-11-21）：Bedrock は上限 0 で呼べず、Claude API 直結の経路を追加
+
+AWS サポートの回答（2026-11-06）は「上限緩和は不可、利用実績を重ねて再申請を」。Service Quotas を3リージョン分読み、Nova・Jamba・GPT-5.6・Claude を
+プレイグラウンドで試したが、このアカウントで Bedrock から呼べるモデルは無かった（経緯は手順書 02節の注記）。
+
+そこで `CLASSIFICATION_PROVIDER=anthropic` を追加した。`app/services/bedrock_service.py` の `ClaudeApiService` が `BedrockService` を継承し、
+接続口（`AsyncAnthropic`・API キー `ANTHROPIC_API_KEY`）とモデルID（接頭辞なしの `claude-opus-5`、設定は `ANTHROPIC_MODEL_ID`）だけを差し替える。
+プロンプトの展開・JSON の取り出し・エラー処理は Bedrock 版と同じコードを通るので、Claude API で流せば Bedrock 用コードの認証以外を実地で確かめられる。
+比較スクリプトは `--provider anthropic` に対応（手順書 07節）。単体テストは計66件。
+
+コミット前チェックの注意：2026-11-21 時点で、外部の整形チェック（巨大ファイル・JSON/YAML・行末空白など）が Windows のアプリケーション制御ポリシーに
+ブロックされて失敗する（WinError 4551）。秘密鍵検出と単体テストは通る。コード起因ではなく PC 側の設定の変化で、原因は未調査。

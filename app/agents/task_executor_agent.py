@@ -25,9 +25,27 @@ from app.prompts.task_prompts import (
 class TaskExecutorAgent:
     """タスク実行AIエージェント"""
 
-    def __init__(self, openai_service: OpenAIService):
+    def __init__(self, openai_service: OpenAIService, bedrock_service: Optional[Any] = None):
         self.openai_service = openai_service
         self.logger = logger
+        # 分類の呼び先を Bedrock にしたとき（CLASSIFICATION_PROVIDER=bedrock）だけ使う係。
+        # テストでは代役を注入する。実物は初回の分類時に作る（AWS の資格情報はその時点で解決される）
+        self._bedrock_service = bedrock_service
+        # 直近のタスクで使ったモデルと消費トークン（TaskResult に載せる。Bedrock 経路のみ記録）
+        self._model_used: Optional[str] = None
+        self._tokens_used: Optional[int] = None
+        # 分類がフォールバックに落ちたときの理由（直近1件）。成功時は None
+        self.last_classification_error: Optional[str] = None
+
+    def _bedrock(self) -> Any:
+        """Claude を呼ぶ係を返す。呼び先が anthropic なら Claude API 直結版、bedrock なら Bedrock 版"""
+        if self._bedrock_service is None:
+            from app.services.bedrock_service import BedrockService, ClaudeApiService
+            if settings.CLASSIFICATION_PROVIDER == "anthropic":
+                self._bedrock_service = ClaudeApiService()
+            else:
+                self._bedrock_service = BedrockService()
+        return self._bedrock_service
 
     async def execute_task(self, task: Task, feedback: Optional[AgentFeedback] = None) -> TaskResult:
         """
@@ -44,6 +62,9 @@ class TaskExecutorAgent:
         task_id = task.id
 
         self.logger.info("Task executor started", task_id=task_id, task_type=task.type)
+        self._model_used = None
+        self._tokens_used = None
+        self.last_classification_error = None
 
         try:
             # フィードバックがある場合は、それを考慮してプロンプトを調整
@@ -80,6 +101,8 @@ class TaskExecutorAgent:
                 success=True,
                 result=result,
                 execution_time_ms=execution_time_ms,
+                tokens_used=self._tokens_used,
+                model_used=self._model_used,
                 timestamp=datetime.utcnow(),
                 metadata=metadata
             )
@@ -149,8 +172,22 @@ Content: {task.ticket_content}
         valid_categories = QUALITY_THRESHOLDS["classification"]["valid_categories"]
 
         try:
+            # 2026-09-14 第2期-4：分類だけ Bedrock（Claude）へ差し替えられる。
+            # 同じプロンプト（ClassificationPromptTemplate）を bedrock_service 側で展開して渡す。
+            # 以降のバリデーション（カテゴリの妥当性・信頼度の範囲）は OpenAI 経路と共通
+            if settings.CLASSIFICATION_PROVIDER in ("bedrock", "anthropic"):
+                context_info = ClassificationPromptTemplate.format_context(task.context or {})
+                reply = await self._bedrock().classify(
+                    ticket_title=task.ticket_title,
+                    ticket_content=task.ticket_content,
+                    context_info=context_info,
+                )
+                response = reply.data
+                self._model_used = reply.model
+                self._tokens_used = reply.total_tokens
+
             # LangChainを使用する場合
-            if settings.USE_LANGCHAIN and hasattr(self.openai_service, 'langchain_service'):
+            elif settings.USE_LANGCHAIN and hasattr(self.openai_service, 'langchain_service'):
                 # プロンプトテンプレートを作成
                 prompt_template = ClassificationPromptTemplate.create()
 
@@ -237,6 +274,8 @@ Return a JSON object with the following structure:
 
         except Exception as e:
             self.logger.error("Classification failed", error=str(e))
+            # フォールバックに落ちた理由を残す（比較スクリプトが結果に記録する。握りつぶすと原因が追えないため）
+            self.last_classification_error = f"{type(e).__name__}: {e}"
             # フォールバック: ルールベース分類
             return self._fallback_classification(task)
 
