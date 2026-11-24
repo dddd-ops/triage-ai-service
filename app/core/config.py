@@ -56,7 +56,7 @@ class Settings(BaseModel):
     # （除去しないと "3  # コメント" のような値で int()/float() が例外になる）
     RETRIEVAL_TOP_K: int = int(os.getenv("RETRIEVAL_TOP_K", "3").strip().split("#")[0].strip() or "3")
     # 類似度の下限。根拠のない初期値。第2期-2の動作確認で実測して調整する
-    RETRIEVAL_MIN_SIMILARITY: float = float(os.getenv("RETRIEVAL_MIN_SIMILARITY", "0.35").strip().split("#")[0].strip() or "0.35")
+    RETRIEVAL_MIN_SIMILARITY: float = float(os.getenv("RETRIEVAL_MIN_SIMILARITY", "0.40").strip().split("#")[0].strip() or "0.40")
 
 
 settings = Settings()

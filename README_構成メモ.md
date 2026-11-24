@@ -235,6 +235,6 @@ GitHub への push はまだ設定していない（バックログ No.27）。
 | `app/services/context_enrichment_service.py` | 収集係。`RETRIEVAL_MODE=local`（既定）なら検索係、`mcp` なら従来の外部MCP |
 | `app/prompts/task_prompts.py: build_evidence` | 検索結果を「[T07] 類似度0.71 …」の形に整形。結果の `sources` もここで作る |
 | `app/agents/quality_evaluator_agent.py` | 回答案の評価に根拠照合を追加（`sources.text`＋問合せ文に無い具体情報→致命・修正可能） |
-| `.env` の `RETRIEVAL_MODE` `RETRIEVAL_TOP_K` `RETRIEVAL_MIN_SIMILARITY` | 既定 local／3件／0.35。閾値は動作確認で実測して調整する |
+| `.env` の `RETRIEVAL_MODE` `RETRIEVAL_TOP_K` `RETRIEVAL_MIN_SIMILARITY` | 既定 local／3件／0.40（2026-09-06 第2期-2 の動作確認で 0.35 から引き上げ。経緯は 04_動作確認 の RAG 手順書） |
 
 検索だけ試す：`.venv\Scripts\python.exe demo_triage.py --search "問合せ文"`（LLM を呼ばない・数秒）
