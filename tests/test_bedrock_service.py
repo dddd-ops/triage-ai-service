@@ -114,3 +114,11 @@ def test_ClaudeAPI版の実クライアントはAPIキー方式で作られる(m
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
     from anthropic import AsyncAnthropic
     assert isinstance(ClaudeApiService().client, AsyncAnthropic)
+
+
+def test_末尾のカンマが付いたJSONでも取り出せる():
+    # 2026-11-29 の再測定で Sonnet 5 が30件中3〜4件、閉じ括弧の前に「, 」を残して返し、取り出しに失敗してフォールバックに落ちた
+    text = '{"category": "how_to", "confidence": 0.9, "flags": [], "reasoning": "製品仕様の質問", }'
+    assert parse_json_block(text)["category"] == "how_to"
+    text2 = '{"category": "other", "confidence": 0.8, "flags": ["complaint",], "reasoning": "r"}'
+    assert parse_json_block(text2)["flags"] == ["complaint"]

@@ -184,7 +184,7 @@ GitHub への push はまだ設定していない（バックログ No.27）。
 
 | チェック | 内容 |
 |---|---|
-| 単体テスト | `tests\` の全件（2026-11-25 時点で66件）。LLM を呼ばない純粋ロジックのみ |
+| 単体テスト | `tests\` の全件（2026-11-29 時点で70件）。LLM を呼ばない純粋ロジックのみ |
 | `.env` 混入ガード | ファイル名が `.env` で始まるものを拒否（`.env.example` のみ許可） |
 | 秘密鍵検出 | 内容に秘密鍵らしき文字列がないか走査 |
 | 巨大ファイル | 1MB 超の追加を拒否 |
@@ -284,7 +284,7 @@ GitHub への push はまだ設定していない（バックログ No.27）。
 
 | モデル | 入力 | 出力 | 30件の見積もり（入力 約1,400トークン／件・出力 約70トークン／件） |
 |---|---|---|---|
-| gpt-3.5-turbo（現行の実モデル・下記の発見を参照） | $0.50 | $1.50 | $0.024 ≈ 3.7円（実測） |
+| gpt-3.5-turbo（2026-11-25 まで実際に使われていたモデル・下記の発見を参照） | $0.50 | $1.50 | $0.024 ≈ 3.7円（実測） |
 | gpt-4o-mini | $0.15 | $0.60 | $0.007 ≈ 1.0円（実測） |
 | anthropic.claude-haiku-4-5 | $1 | $5 | 約 $0.05 ≈ 8円 |
 | anthropic.claude-sonnet-5 | $2 | $10 | 約 $0.10 ≈ 15円 |
@@ -312,7 +312,7 @@ Claude 4.7 以降はトークナイザが変わり同じ文で約3割トーク�
 | OpenAI：gpt-4o-mini | 29/30（T21 操作研修 → other） | 1.5 | $0.007 |
 | Bedrock：anthropic.claude-opus-5 | 未実行（手順書 03 節のコマンドで埋まる） | — | — |
 
-### 発見：LangChain 経路の実モデルは gpt-3.5-turbo だった（要対処・バックログ No.71）
+### 発見：LangChain 経路の実モデルは gpt-3.5-turbo だった（バックログ No.71・2026-11-25 修正済み）
 
 `.env` の `OPENAI_MODEL=gpt-4o-mini` は `settings.OPENAI_MODEL` に読まれるが、LangChain 経路（`langchain_service.py`）は
 `app/core/quality_config.py` の `OPENAI_CONFIG["model"]`（`gpt-3.5-turbo` 固定）を使っており、`.env` の値は効いていない。
@@ -320,6 +320,21 @@ Claude 4.7 以降はトークナイザが変わり同じ文で約3割トーク�
 結果は、実際には gpt-3.5-turbo の結果である（Dify 再現だけは DSL で gpt-4o-mini を明示していたため gpt-4o-mini）。
 比較表には両方のモデルを並べた。直すなら `OPENAI_CONFIG["model"]` を `settings.OPENAI_MODEL` から取るように変え、緊急度・感情・回答案の
 回帰確認をしてから切り替える（このセッションでは差し替え対象を分類に限るため未修正）。
+
+**2026-11-25 修正（No.71）**：`OPENAI_CONFIG` から `model` を外し、モデル名の出どころを `settings.OPENAI_MODEL`（`.env` の `OPENAI_MODEL`）の1つにした。
+`langchain_service.py` は ChatOpenAI の生成を `_make_llm()` の1か所にまとめてそこから読み、直接呼び出し経路（`openai_service.py`）も同じ値を使う。
+`scripts/compare_classification.py --openai-model` と `demo_triage.py` の表示も `settings.OPENAI_MODEL` に揃えた。単体テスト3件を追加（`tests/test_openai_model_setting.py`）。
+修正後に ChatOpenAI を直接呼んで `response_metadata.model_name` を読むと `gpt-4o-mini-2024-07-18` が返った。
+回帰確認（分類30件・既定3件・回答案12件の修正前後）は `04_動作確認\動作確認_第2期_実モデル是正_手順と結果.html`。
+
+### 2026-11-29 分類定義の裁定（No.73）と gpt-3.5-turbo の廃止
+
+第3回で外れていた T21（操作研修の照会）・T25（請求書の宛名変更）の行き先をユーザーが裁定し、正解ラベルは変えずに定義文を直した。
+`task_prompts.py` の分類定義：billing は「金額・明細の内容・支払い・返金・不服」に絞り、宛名変更は billing ではないと明記。account_procedure に「請求書に載る社名・宛名など登録情報の変更」、
+how_to に「研修・資料・アプリの有無の照会（有償でも可）」、other に「見積もり・申込・購入の依頼」を追加。正解セット2冊の定義シートには境界ルール4・5として同じ内容を書いた。
+再測定（`03_評価_正解セット/答え合わせ_第4回_定義修正後.md`）：gpt-4o-mini 30/30、Claude Opus 5 30/30、Haiku 4.5 29/30（T21）、Sonnet 5 26/30。
+Sonnet 5 の落ちた3件は応答 JSON の末尾カンマ（`..., }`）による取り出し失敗だったため、`bedrock_service.parse_json_block` が末尾カンマを許すように直した（テスト1件追加）。
+gpt-3.5-turbo は 2026-11-29 時点で OpenAI 側が廃止しており（404）、再測定できない。`config.py` の既定値はまだ gpt-3.5-turbo のまま（`.env` に `OPENAI_MODEL` が無い環境では失敗する。バックログ No.76）。
 
 ### 追記（2026-11-21）：Bedrock は上限 0 で呼べず、Claude API 直結の経路を追加
 
@@ -329,7 +344,7 @@ AWS サポートの回答（2026-11-06）は「上限緩和は不可、利用実
 そこで `CLASSIFICATION_PROVIDER=anthropic` を追加した。`app/services/bedrock_service.py` の `ClaudeApiService` が `BedrockService` を継承し、
 接続口（`AsyncAnthropic`・API キー `ANTHROPIC_API_KEY`）とモデルID（接頭辞なしの `claude-opus-5`、設定は `ANTHROPIC_MODEL_ID`）だけを差し替える。
 プロンプトの展開・JSON の取り出し・エラー処理は Bedrock 版と同じコードを通るので、Claude API で流せば Bedrock 用コードの認証以外を実地で確かめられる。
-比較スクリプトは `--provider anthropic` に対応（手順書 07節）。単体テストは計66件。
+比較スクリプトは `--provider anthropic` に対応（手順書 07節）。単体テストは計66件（2026-11-25 の No.71 で69件、2026-11-29 の No.73 で70件）。
 
 コミット前チェックの注意：2026-11-21 時点で、外部の整形チェック（巨大ファイル・JSON/YAML・行末空白など）が Windows のアプリケーション制御ポリシーに
 ブロックされて失敗していた（WinError 4551）。2026-11-25 に原因を特定して解消した（起動用 exe が止められていた。呼び方の変更は 8章）。

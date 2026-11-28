@@ -31,11 +31,11 @@ class ClassificationPromptTemplate:
 
 Categories (and the team each routes to):
 - tech_trouble: something is broken, erroring, or unavailable -> Technical Support
-- billing: money matters (charges, invoices, refunds, billing disputes) -> Billing Team
-- account_procedure: account operations the user asks to perform (cancellation, 2FA reset, email change, permissions, plan changes) -> Account Management
-- how_to: how to use an existing feature, product specs, where documentation is, operational information (e.g., maintenance schedules) -> First-line Support
+- billing: money matters (charges, invoice amounts and contents, payments, refunds, billing disputes) -> Billing Team. Changing the name or address printed on invoices is NOT billing (see account_procedure)
+- account_procedure: account operations the user asks to perform (cancellation, 2FA reset, email change, permissions, plan changes, changes to registered information such as the company name or billing name/address shown on invoices) -> Account Management
+- how_to: how to use an existing feature, product specs, where documentation is, operational information (e.g., maintenance schedules), and asking WHETHER something is offered (training, learning materials, a mobile app) even if the user is willing to pay -> First-line Support
 - feedback: requests for new features or improvements -> Product Team
-- other: sales inquiries and quotes, partnership, requests about support staff themselves (e.g., change my representative), administrative document requests (e.g., formal incident reports), anything that fits none of the above
+- other: sales inquiries and quotes, requests to purchase or enroll (e.g., "send us a quote", "sign us up for the paid training"), partnership, requests about support staff themselves (e.g., change my representative), administrative document requests (e.g., formal incident reports), anything that fits none of the above
 
 Routing rules (apply in order):
 1. If something is not working and the CAUSE IS UNCLEAR, choose tech_trouble — Technical Support will diagnose. Unexpected changes in display, language, or behavior that the user did not configure are tech_trouble, not how_to. Choose account_procedure only when the cause is clearly an account procedure (e.g., lost 2FA device after changing phones).

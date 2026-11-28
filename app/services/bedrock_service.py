@@ -63,6 +63,15 @@ def build_classification_messages(ticket_title: str, ticket_content: str, contex
     return system_text, user_text
 
 
+def _loads_tolerant(candidate: str) -> Any:
+    """json.loads。失敗したら、閉じ括弧の直前に残った「,」を取り除いてもう一度読む。
+    Sonnet 5 が30件中3〜4件 `..., }` の形で返し、フォールバックに落ちていた（2026-11-29 の再測定で確認）"""
+    try:
+        return json.loads(candidate)
+    except json.JSONDecodeError:
+        return json.loads(re.sub(r",\s*([}\]])", r"\1", candidate))
+
+
 def parse_json_block(text: str) -> Dict[str, Any]:
     """本文から JSON オブジェクトを1つ取り出す。
 
@@ -77,7 +86,7 @@ def parse_json_block(text: str) -> Dict[str, Any]:
     if fenced:
         candidate = fenced.group(1).strip()
     try:
-        parsed = json.loads(candidate)
+        parsed = _loads_tolerant(candidate)
         if isinstance(parsed, dict):
             return parsed
     except json.JSONDecodeError:
@@ -86,7 +95,7 @@ def parse_json_block(text: str) -> Dict[str, Any]:
     end = candidate.rfind("}")
     if start == -1 or end == -1 or end <= start:
         raise ValueError(f"応答に JSON オブジェクトが見つかりません: {text[:200]!r}")
-    parsed = json.loads(candidate[start:end + 1])
+    parsed = _loads_tolerant(candidate[start:end + 1])
     if not isinstance(parsed, dict):
         raise ValueError(f"応答の JSON がオブジェクトではありません: {text[:200]!r}")
     return parsed
