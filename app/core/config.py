@@ -13,7 +13,8 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 class Settings(BaseModel):
     OPENAI_API_KEY: str | None = os.getenv("OPENAI_API_KEY")
-    OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-3.5-turbo")  # GPT-4も使用可能
+    # 既定は gpt-4o-mini（2026-11-29 No.76。旧既定の gpt-3.5-turbo は OpenAI 側で廃止され 404 になる）
+    OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "info")
     SERVICE_PORT: int = int(os.getenv("SERVICE_PORT", "8080"))
 
