@@ -92,7 +92,7 @@ class OpenAIService:
             try:
                 response = await asyncio.to_thread(
                     self._client.chat.completions.create,
-                    model=self.config["model"],
+                    model=settings.OPENAI_MODEL,  # .env の OPENAI_MODEL（No.71）
                     messages=messages,
                     temperature=temperature,
                     max_tokens=max_tokens,

@@ -51,19 +51,24 @@ class LangChainService:
             if langchain_tracing_clean != langchain_tracing_raw:
                 os.environ["LANGCHAIN_TRACING"] = langchain_tracing_clean
 
-        # ChatOpenAIインスタンスの作成
-        self.llm = ChatOpenAI(
-            model=self.config["model"],
-            temperature=self.config["temperature"],
-            max_tokens=self.config["max_tokens"],
-            api_key=settings.OPENAI_API_KEY,
-            timeout=self.config["timeout"],
-            max_retries=self.config["max_retries"]
-        )
+        # ChatOpenAIインスタンスの作成（モデル名は .env の OPENAI_MODEL。No.71）
+        self.llm = self._make_llm()
 
         # JSON出力パーサー
         self.json_parser = JsonOutputParser()
         self.str_parser = StrOutputParser()
+
+    def _make_llm(self, temperature: Optional[float] = None, max_tokens: Optional[int] = None) -> ChatOpenAI:
+        """ChatOpenAI を1か所で生成する。モデル名は settings.OPENAI_MODEL（.env の OPENAI_MODEL）から取る。
+        2026-09-14 まで quality_config の固定値（gpt-3.5-turbo）を読んでおり .env が効いていなかった（No.71）"""
+        return ChatOpenAI(
+            model=settings.OPENAI_MODEL,
+            temperature=temperature if temperature is not None else self.config["temperature"],
+            max_tokens=max_tokens if max_tokens is not None else self.config["max_tokens"],
+            api_key=settings.OPENAI_API_KEY,
+            timeout=self.config["timeout"],
+            max_retries=self.config["max_retries"]
+        )
 
     async def chat_completion_json(
         self,
@@ -100,14 +105,7 @@ class LangChainService:
             # 一時的なLLMインスタンス（パラメータが指定された場合）
             llm = self.llm
             if temperature is not None or max_tokens is not None:
-                llm = ChatOpenAI(
-                    model=self.config["model"],
-                    temperature=temperature if temperature is not None else self.config["temperature"],
-                    max_tokens=max_tokens if max_tokens is not None else self.config["max_tokens"],
-                    api_key=settings.OPENAI_API_KEY,
-                    timeout=self.config["timeout"],
-                    max_retries=self.config["max_retries"]
-                )
+                llm = self._make_llm(temperature=temperature, max_tokens=max_tokens)
 
             # JSON出力を強制するためのプロンプト調整
             # LangChainのJSON modeは、プロンプトにJSON形式を指定することで実現
@@ -168,14 +166,7 @@ class LangChainService:
             # 一時的なLLMインスタンス（パラメータが指定された場合）
             llm = self.llm
             if temperature is not None or max_tokens is not None:
-                llm = ChatOpenAI(
-                    model=self.config["model"],
-                    temperature=temperature if temperature is not None else self.config["temperature"],
-                    max_tokens=max_tokens if max_tokens is not None else self.config["max_tokens"],
-                    api_key=settings.OPENAI_API_KEY,
-                    timeout=self.config["timeout"],
-                    max_retries=self.config["max_retries"]
-                )
+                llm = self._make_llm(temperature=temperature, max_tokens=max_tokens)
 
             # チェーンを構築: LLM -> String Parser
             chain = llm | self.str_parser
@@ -255,14 +246,7 @@ class LangChainService:
             # 一時的なLLMインスタンス（パラメータが指定された場合）
             llm = self.llm
             if temperature is not None or max_tokens is not None:
-                llm = ChatOpenAI(
-                    model=self.config["model"],
-                    temperature=temperature if temperature is not None else self.config["temperature"],
-                    max_tokens=max_tokens if max_tokens is not None else self.config["max_tokens"],
-                    api_key=settings.OPENAI_API_KEY,
-                    timeout=self.config["timeout"],
-                    max_retries=self.config["max_retries"]
-                )
+                llm = self._make_llm(temperature=temperature, max_tokens=max_tokens)
 
             # 出力パーサーの決定
             if output_parser is None:

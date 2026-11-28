@@ -85,17 +85,16 @@ def _openai_token_counter(model: str):
 async def run(provider: str, model: str | None, limit: int | None, label: str | None) -> Path:
     from app.core.logging import configure_logging
     from app.core.config import settings
-    from app.core.quality_config import OPENAI_CONFIG
 
     configure_logging("ERROR")
     settings.CLASSIFICATION_PROVIDER = provider
     if provider == "openai" and model:
-        OPENAI_CONFIG["model"] = model      # LangChainService は生成時にこの値を読む
+        settings.OPENAI_MODEL = model      # LangChainService は LLM 生成時にこの値を読む（No.71 で .env と同じ出どころに統一）
     if provider == "bedrock" and model:
         settings.BEDROCK_MODEL_ID = model
     if provider == "anthropic" and model:
         settings.ANTHROPIC_MODEL_ID = model
-    used_model = {"openai": OPENAI_CONFIG["model"], "bedrock": settings.BEDROCK_MODEL_ID,
+    used_model = {"openai": settings.OPENAI_MODEL, "bedrock": settings.BEDROCK_MODEL_ID,
                   "anthropic": settings.ANTHROPIC_MODEL_ID}[provider]
     if provider == "anthropic" and not os.getenv("ANTHROPIC_API_KEY"):
         sys.exit("ANTHROPIC_API_KEY が未設定です。.env に ANTHROPIC_API_KEY=（発行したキー）の1行を足してください")

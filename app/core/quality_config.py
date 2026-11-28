@@ -68,8 +68,9 @@ QUALITY_THRESHOLDS: Dict[str, Dict[str, Any]] = {
 
 
 # OpenAI API設定
+# モデル名はここには置かない。.env の OPENAI_MODEL（app/core/config.py の settings.OPENAI_MODEL）が唯一の出どころ。
+# 2026-09-14 まで "model": "gpt-3.5-turbo" をここに持っており、.env の gpt-4o-mini が効いていなかった（No.71・2026-11-25 修正）
 OPENAI_CONFIG: Dict[str, Any] = {
-    "model": "gpt-3.5-turbo",
     "temperature": 0.0,  # 一貫性のため低め
     "max_tokens": 2000,
     "json_mode": True,  # JSON構造化出力
