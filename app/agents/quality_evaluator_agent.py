@@ -544,8 +544,19 @@ class QualityEvaluatorAgent:
             ))
 
         # トーンチェック（LLM評価）
+        # 2026-12-02 No.64：期待トーンはモデルの自己申告（result["tone"]）ではなく、司令塔が渡した
+        # 感情ラベルから規則（expected_tone_for）で決める。自己申告を基準にすると「文は正しいのに
+        # 申告と検出が食い違う」だけで致命注記になっていた（2026-09-06 実測 12件中9件）。
+        # 不一致は致命ではなく軽微にする（合否に影響しない。担当者への参考情報）
         if thresholds["tone_check"]:
-            expected_tone = result.get("tone", "empathetic")  # デフォルトはempathetic
+            from app.core.quality_config import expected_tone_for, DEFAULT_EXPECTED_TONE
+            analysis_results = (task_result.metadata or {}).get("analysis_results") or {}
+            sentiment_label = (analysis_results.get("sentiment") or {}).get("label")
+            expected_tone = expected_tone_for(sentiment_label)
+            if not sentiment_label:
+                minor.append(Issue(
+                    message=f"期待トーンの根拠なし: 感情が未実行のため既定の {DEFAULT_EXPECTED_TONE} で評価",
+                    severity="minor"))
             response_text = result.get("response", "")
 
             if response_text:
@@ -553,24 +564,20 @@ class QualityEvaluatorAgent:
                     tone_eval = await self.openai_service.evaluate_tone(
                         text=response_text,
                         expected_tone=expected_tone,
-                        context=f"Customer support response. Expected tone: {expected_tone}"
+                        context=f"Customer support response. Expected tone: {expected_tone} (decided from sentiment={sentiment_label or 'unknown'})"
                     )
 
                     if not tone_eval.get("appropriate", True):
                         detected_tone = tone_eval.get("detected_tone", "unknown")
                         reasoning = tone_eval.get("reasoning", "No explanation")
-                        critical.append(Issue(
-                            message=f"Tone mismatch: expected '{expected_tone}', detected '{detected_tone}'. {reasoning}",
-                            severity="critical",
-                            fixable=False
+                        minor.append(Issue(
+                            message=f"Tone mismatch: expected '{expected_tone}' (from sentiment={sentiment_label or 'unknown'}), detected '{detected_tone}'. {reasoning}",
+                            severity="minor"
                         ))
                     elif tone_eval.get("confidence", 1.0) < 0.7:
                         minor.append(Issue(message="Low confidence in tone evaluation", severity="minor"))
                 except Exception as e:
-                    self.logger.warning("LLM tone check failed, using fallback", error=str(e))
-                    # フォールバック: 基本的な値チェック
-                    if not expected_tone or expected_tone not in ["empathetic", "professional", "friendly"]:
-                        minor.append(Issue(message="Invalid or missing 'tone' field (fallback check)", severity="minor"))
+                    self.logger.warning("LLM tone check failed, skipping", error=str(e))
             else:
                 minor.append(Issue(message="Missing 'response' field for tone evaluation", severity="minor"))
 

@@ -33,6 +33,9 @@ class AgentWorkflowState(TypedDict):
     retry_count: int
     last_feedback: Optional[AgentFeedback]
 
+    # 先に済んだ分析の結果（回答案が期待トーン・手順の要否を決めるのに使う・No.64・65）
+    analysis_results: Optional[Dict[str, Any]]
+
     # 中間結果
     enriched_context: Optional[EnrichedTicketContext]
     task: Optional[Task]
@@ -130,6 +133,11 @@ class LangGraphWorkflow:
                 else:
                     # フォールバック: 空のdict
                     context_dict = {}
+
+            # 先に済んだ分析の結果を回答案へ渡す（司令塔から受け取る・No.64・65）
+            if state.get("analysis_results"):
+                context_dict = dict(context_dict or {})
+                context_dict["analysis_results"] = state["analysis_results"]
 
             task = Task(
                 id=f"{state['orchestration_id']}_{state['current_analysis_type']}_attempt_{state.get('retry_count', 0)}",
@@ -338,10 +346,12 @@ class LangGraphWorkflow:
         category: Optional[str] = None,
         priority: str = "medium",
         max_retries: int = 3,
-        quality_criteria: Optional[QualityCriteria] = None
+        quality_criteria: Optional[QualityCriteria] = None,
+        analysis_results: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         LangGraphワークフローで分析を実行
+        analysis_results: 先に済んだ分析の結果（司令塔が渡す。回答案の期待トーン・手順の要否に使う）
 
         Args:
             ticket_id: チケットID
@@ -380,6 +390,7 @@ class LangGraphWorkflow:
             "current_analysis_type": analysis_type,
             "retry_count": 0,
             "last_feedback": None,
+            "analysis_results": dict(analysis_results) if analysis_results else None,
             "enriched_context": enriched_context.model_dump() if enriched_context and hasattr(enriched_context, "model_dump") else (enriched_context.dict() if enriched_context and hasattr(enriched_context, "dict") else enriched_context),  # 既に収集されたコンテキストをdict形式で保存
             "task": None,
             "task_result": None,

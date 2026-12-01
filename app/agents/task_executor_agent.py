@@ -89,11 +89,14 @@ class TaskExecutorAgent:
             execution_time_ms = int((time.time() - start_time) * 1000)
 
             # metadataに元のチケット情報を追加（品質評価で使用）
+            # analysis_results は司令塔が渡した「先に済んだ分析の結果」。評価器が回答案の
+            # 期待トーン（感情ラベル）と手順の要否（分類）を決めるのに読む（No.64・65）
             metadata = {
                 "ticket_id": task.ticket_id,
                 "ticket_title": task.ticket_title,
                 "ticket_content": task.ticket_content,
-                "task_type": task.type
+                "task_type": task.type,
+                "analysis_results": dict((task.context or {}).get("analysis_results") or {}),
             }
 
             task_result = TaskResult(
@@ -549,10 +552,16 @@ Content: {task.ticket_content}
         """回答案生成（2026-09-06 簡易RAG）。
         収集係が入れた検索結果を番号付きの根拠として渡し、結果に sources を同梱する。
         旧実装の仮ナレッジ（モック知識ベースモジュール）参照と先頭200文字の切り詰めは廃止。"""
-        from app.core.quality_config import QUALITY_THRESHOLDS
+        from app.core.quality_config import QUALITY_THRESHOLDS, expected_tone_for
 
         context = task.context or {}
         evidence_text, sources = build_evidence(context)
+
+        # 期待トーン（No.64）：司令塔から渡された感情ラベルから規則で決め、プロンプトにも評価にも同じ値を使う。
+        # 感情が未実行（回答案だけを頼んだとき）は既定の professional
+        sentiment_label = ((context.get("analysis_results") or {}).get("sentiment") or {}).get("label")
+        expected_tone = expected_tone_for(sentiment_label)
+        tone_text = f"\n期待トーン: {expected_tone}（感情={sentiment_label or '未実行'}）\n"
 
         # 再試行時：前回の指摘（根拠のない具体情報 など）を必ず直す指示として添える
         feedback_text = self._feedback_text(feedback, label="前回の回答案への指摘（必ず直すこと）")
@@ -560,7 +569,7 @@ Content: {task.ticket_content}
         try:
             if settings.USE_LANGCHAIN and hasattr(self.openai_service, "langchain_service"):
                 prompt_template = ResponseGenerationPromptTemplate.create()
-                context_info = ResponseGenerationPromptTemplate.format_context(context) + feedback_text
+                context_info = ResponseGenerationPromptTemplate.format_context(context) + tone_text + feedback_text
                 response = await self.openai_service.langchain_service.invoke_chain(
                     prompt_template=prompt_template,
                     input_variables={
@@ -579,7 +588,7 @@ Content: {task.ticket_content}
 タイトル: {task.ticket_title}
 内容: {task.ticket_content}
 
-{ResponseGenerationPromptTemplate.format_context(context)}{feedback_text}
+{ResponseGenerationPromptTemplate.format_context(context)}{tone_text}{feedback_text}
 """
                 response = await self.openai_service.chat_completion_json(
                     messages=[{"role": "system", "content": system_prompt},
@@ -602,7 +611,8 @@ Content: {task.ticket_content}
 
             return {
                 "response": response_text,
-                "tone": response.get("tone", "professional"),
+                "tone": response.get("tone", "professional"),   # モデルの自己申告（参考値。評価には使わない）
+                "expected_tone": expected_tone,                  # 感情ラベルから決めた期待トーン（評価の基準）
                 "steps": response.get("steps", []),
                 "next_actions": response.get("next_actions", []),
                 "estimated_resolution_time": response.get("estimated_resolution_time", "不明"),
@@ -615,6 +625,7 @@ Content: {task.ticket_content}
             return {
                 "response": f"お問い合わせいただき、ありがとうございます。\n\n「{task.ticket_title}」について確認いたします。\n\n詳細を確認の上、改めてご連絡いたします。\n\nご不便をおかけして申し訳ございません。",
                 "tone": "professional",
+                "expected_tone": expected_tone,
                 "steps": ["お問い合わせ内容を確認", "担当者に引き継ぎ", "回答を準備"],
                 "next_actions": ["サポートチームからの連絡をお待ちください"],
                 "estimated_resolution_time": "1〜2営業日",

@@ -117,8 +117,12 @@ class AgentOrchestrator:
             self._log_execution("orchestrator", orchestration_id, "completed", "context_enrichment")
 
             # ステップ2: 各分析タイプに対して自律型分析を実行
+            # 2026-12-02 No.64・65：回答案は分類・感情の結果（期待トーン・手順の要否）を使うので、
+            # 要求順にかかわらず最後に回し、済んだ分析の結果を analysis_results として渡す
             results = {}
-            for analysis_type in analysis_types:
+            analysis_results: Dict[str, Any] = {}
+            ordered_types = sorted(analysis_types, key=lambda t: 1 if t == "response_generation" else 0)
+            for analysis_type in ordered_types:
                 # LangGraphワークフローを使用する場合
                 if self.use_langgraph and self.langgraph_workflow:
                     try:
@@ -132,7 +136,8 @@ class AgentOrchestrator:
                             category=category,
                             priority=priority,
                             max_retries=max_retries,
-                            quality_criteria=quality_criteria or QualityCriteria()
+                            quality_criteria=quality_criteria or QualityCriteria(),
+                            analysis_results=analysis_results,
                         )
                         # LangGraphの結果形式を既存の形式に変換
                         if analysis_result.get("status") == "completed":
@@ -155,7 +160,8 @@ class AgentOrchestrator:
                             analysis_type=analysis_type,
                             enriched_context=enriched_context,
                             max_retries=max_retries,
-                            quality_criteria=quality_criteria or QualityCriteria()
+                            quality_criteria=quality_criteria or QualityCriteria(),
+                            analysis_results=analysis_results,
                         )
                         results[analysis_type] = analysis_result
                 else:
@@ -168,9 +174,14 @@ class AgentOrchestrator:
                         analysis_type=analysis_type,
                         enriched_context=enriched_context,
                         max_retries=max_retries,
-                        quality_criteria=quality_criteria or QualityCriteria()
+                        quality_criteria=quality_criteria or QualityCriteria(),
+                        analysis_results=analysis_results,
                     )
                     results[analysis_type] = analysis_result
+
+                # 済んだ分析の結果を、後に回る分析（回答案）へ渡す材料にする
+                if results[analysis_type].get("success") and results[analysis_type].get("result"):
+                    analysis_results[analysis_type] = results[analysis_type]["result"]
 
             total_time_ms = int((time.time() - start_time) * 1000)
 
@@ -225,10 +236,12 @@ class AgentOrchestrator:
         analysis_type: str,
         enriched_context: EnrichedTicketContext,
         max_retries: int,
-        quality_criteria: QualityCriteria
+        quality_criteria: QualityCriteria,
+        analysis_results: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         単一の分析タイプに対して自律型分析を実行（フィードバックループ付き）
+        analysis_results: 先に済んだ分析の結果（回答案が期待トーン・手順の要否を決めるのに使う・No.64・65）
         """
         task_id = str(uuid.uuid4())
         retry_count = 0
@@ -237,13 +250,16 @@ class AgentOrchestrator:
         while retry_count <= max_retries:
             try:
                 # タスク定義の作成
+                context = enriched_context.model_dump() if hasattr(enriched_context, "model_dump") else enriched_context.dict()
+                if analysis_results:
+                    context["analysis_results"] = analysis_results
                 task = Task(
                     id=f"{task_id}_attempt_{retry_count}",
                     type=analysis_type,
                     ticket_id=ticket_id,
                     ticket_title=ticket_title,
                     ticket_content=ticket_content,
-                    context=enriched_context.model_dump() if hasattr(enriched_context, "model_dump") else enriched_context.dict(),
+                    context=context,
                     ai_model=None,
                     temperature=0.0
                 )

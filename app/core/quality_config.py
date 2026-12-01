@@ -180,6 +180,26 @@ URGENCY_LEVEL_ORDER = ["low", "medium", "high", "critical"]
 URGENCY_LEVEL_SCORES = {"low": 0.15, "medium": 0.45, "high": 0.7, "critical": 0.9}
 
 
+# 回答案の期待トーン（2026-12-02 No.64・ユーザー決定で2値）
+# 期待トーンはモデルの自己申告（result["tone"]）ではなく、感情ラベルから機械的に決める。
+# 困っている・怒っている（negative 系）→ empathetic（共感して寄り添う）、
+# それ以外（neutral・positive 系・感情が未実行）→ professional（丁寧で簡潔な事務的な文）。
+# friendly は落とした：業務のサポート回答で「親しげ」を狙う場面が無く、評価の軸を増やすだけだった。
+TONE_BY_SENTIMENT: Dict[str, str] = {
+    "very_negative": "empathetic",
+    "negative": "empathetic",
+    "neutral": "professional",
+    "positive": "professional",
+    "very_positive": "professional",
+}
+DEFAULT_EXPECTED_TONE = "professional"
+
+
+def expected_tone_for(sentiment_label) -> str:
+    """感情ラベルから回答案の期待トーンを引く。未実行（None）や未知のラベルは既定の professional"""
+    return TONE_BY_SENTIMENT.get(sentiment_label or "", DEFAULT_EXPECTED_TONE)
+
+
 SENTIMENT_LABEL_RANGES: Dict[str, Tuple[float, float]] = {
     "very_negative": (-1.0, -0.6),
     "negative": (-0.6, -0.2),

@@ -261,10 +261,12 @@ class ResponseGenerationPromptTemplate:
     @staticmethod
     def create() -> ChatPromptTemplate:
         """回答案生成用プロンプトテンプレートを作成"""
-        system_template = """You are a helpful customer support agent. Generate empathetic, clear, and actionable responses to customer support tickets. Use the provided context (customer information, similar ticket resolutions, knowledge base articles) to create helpful responses.
+        # 2026-12-02 No.64：トーンはモデル任せにせず、司令塔が感情ラベルから決めた「期待トーン」を
+        # human 側の context_info で渡す（empathetic／professional の2値）。評価器も同じ値で採点する
+        system_template = """You are a helpful customer support agent. Generate clear and actionable responses to customer support tickets in the tone specified below. Use the provided context (customer information, similar ticket resolutions, knowledge base articles) to create helpful responses.
 
 回答の要件:
-1. 共感的なトーンで始める（顧客の感情に寄り添う）
+1. 「期待トーン」に従って書く。empathetic＝冒頭で顧客の困りごとに寄り添い、謝意や共感を示してから本題に入る。professional＝丁寧で簡潔な事務的な文。冒頭の謝罪や共感の言葉は入れず、要点から始める
 2. 問題を理解していることを示す
 3. 具体的な解決手順を提供（ステップバイステップ）
 4. 必要に応じて、類似チケットの解決策やナレッジベース記事を参照
@@ -276,7 +278,7 @@ class ResponseGenerationPromptTemplate:
 Return a JSON object with the following structure:
 {{
     "response": "complete response text in Japanese",
-    "tone": "empathetic|professional|friendly",
+    "tone": "the tone you actually used: empathetic|professional",
     "steps": ["step 1", "step 2", ...],
     "next_actions": ["suggested next actions"],
     "estimated_resolution_time": "estimated time to resolve, 日本語で（例: 1〜2営業日）",

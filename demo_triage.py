@@ -67,7 +67,8 @@ def fmt_result(t: str, r: dict) -> list[str]:
         lines.append(f"  ラベル: {out.get('label')}  スコア: {out.get('overall_score')}")
         lines.append(f"  困りごと: {out.get('key_concerns')}")
     elif t == "response_generation":
-        lines.append(f"  トーン: {out.get('tone')}  想定解決時間: {out.get('estimated_resolution_time')}")
+        # 期待トーン＝感情ラベルから規則で決めた値（評価の基準・No.64）。トーン＝モデルの自己申告（参考）
+        lines.append(f"  期待トーン: {out.get('expected_tone')}  自己申告トーン: {out.get('tone')}  想定解決時間: {out.get('estimated_resolution_time')}")
         srcs = out.get("sources") or []
         if srcs:
             lines.append("  根拠: " + " / ".join(f"[{s['id']}] {s['similarity']:.2f} {s['title']}" for s in srcs))
