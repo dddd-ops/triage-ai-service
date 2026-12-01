@@ -184,7 +184,7 @@ GitHub への push はまだ設定していない（バックログ No.27）。
 
 | チェック | 内容 |
 |---|---|
-| 単体テスト | `tests\` の全件（2026-11-29 時点で71件）。LLM を呼ばない純粋ロジックのみ |
+| 単体テスト | `tests\` の全件（2026-12-02 時点で111件）。LLM を呼ばない純粋ロジックのみ |
 | `.env` 混入ガード | ファイル名が `.env` で始まるものを拒否（`.env.example` のみ許可） |
 | 秘密鍵検出 | 内容に秘密鍵らしき文字列がないか走査 |
 | 巨大ファイル | 1MB 超の追加を拒否 |
@@ -348,3 +348,39 @@ AWS サポートの回答（2026-11-06）は「上限緩和は不可、利用実
 
 コミット前チェックの注意：2026-11-21 時点で、外部の整形チェック（巨大ファイル・JSON/YAML・行末空白など）が Windows のアプリケーション制御ポリシーに
 ブロックされて失敗していた（WinError 4551）。2026-11-25 に原因を特定して解消した（起動用 exe が止められていた。呼び方の変更は 8章）。
+
+## 11. 評価の見直し（2026-12-02・第2期-5-3・No.64・65・72・74・75）
+
+実モデル是正の回帰（`04_動作確認\動作確認_第2期_実モデル是正_手順と結果.html` 04・05節）を「修正前」の基準にして、評価の設計を5点直した。
+合否の規則（`verdict.py`）と根拠照合（`grounding.py`）は変えていない。設計の決定（ユーザー確認済み）・動かし方・修正前後の表は
+`04_動作確認\動作確認_第2期_評価見直し_手順と結果.html`。
+
+### 分析の受け渡し（新設）
+
+司令塔（`orchestrator.py`・`langgraph_workflow.py`）は分析を「分類 → 緊急度 → 感情 → 回答案」の順に回し（回答案は要求順にかかわらず最後）、
+済んだ分析の `result` を `analysis_results` という辞書に溜めて次の Task.context に入れる。実行係は TaskResult.metadata に同じ辞書を写し、
+評価器がそこから読む。回答案だけを頼んだとき（`--types response_generation`）は辞書が空で、期待トーンは既定の professional・手順は不要になる。
+
+補足：この受け渡しを作るまで、感情ラベルはコードのどこからも参照されていなかった（感情タスク自身の生成・検証と、その評価だけ。コミット 4605109 時点で確認）。
+つまり感情は「測って結果に載せるだけ」の項目だったが、今回から回答案の期待トーンを決める入力になった。緊急度には今後も使わない（緊急度は SLA 表と4つの事実だけで決める。感情を足すと No.20 で退けた二重計上に戻る）。
+
+| No | 何を | どこで | テスト |
+|---|---|---|---|
+| 64 | 回答案の期待トーンを感情ラベルから2値で決める（negative／very_negative → empathetic、それ以外と未実行 → professional）。回答案プロンプトにも同じ期待トーンを渡し（要件1を「期待トーンに従う。professional は冒頭の謝罪・共感文を入れない」に）、結果に `expected_tone` を載せる。不一致は致命 → 軽微。感情未実行は軽微の参考に残す | `quality_config.expected_tone_for`・`TONE_BY_SENTIMENT`、`task_prompts.py`、`task_executor_agent._execute_response_generation`、`quality_evaluator_agent._evaluate_response_generation`、`demo_triage.py` の表示 | `test_expected_tone.py`（13）・`test_orchestrator_handoff.py`（3） |
+| 65 | 手順（steps）が必須なのは分類が how_to・tech_trouble のときだけ。分類未実行は不要 | `quality_config` の `steps_required_categories`、評価器の steps チェック | `test_evaluator_steps.py`（8） |
+| 72 | 分類・緊急度・感情の再試行でも「前回の結果への指摘（必ず直すこと）」を context_info 末尾に連結（回答案と同じ形。分類は OpenAI・Bedrock・直接呼び出しの3経路とも） | `task_executor_agent._feedback_text`（共通化） | `test_executor_feedback.py`（8） |
+| 74 | ルールベースのフォールバック分類の返す名前を新6区分に写像（tech_trouble／billing／feedback／other） | `task_executor_agent._fallback_classification` | `test_fallback_classification.py`（5） |
+| 75 | 感情のラベルとスコアの一貫性を規則（`SENTIMENT_LABEL_RANGES` の区間）で判定し、LLM の採点に掛けない。区間外は致命×修正可能 | `quality_evaluator_agent._evaluate_sentiment` | `test_evaluator_sentiment.py`（3） |
+
+コミットは番号ごと：`c7886d1`（74）／`5421af7`（75）／`33ad1b5`（72）／`eac8215`（64）／`ff67b97`（65）。単体テストは 71 → 111 件。
+
+### 回帰（gpt-4o-mini・2026-12-02）
+
+| 対象 | 修正前 | 修正後 |
+|---|---|---|
+| 回答案＋評価 12件（3分析で流す） | ok 11/12、トーン不一致 1（会議室の予約）、手順欠落 0、再試行 0 | ok 12/12、トーン不一致 0（軽微としても0）、手順欠落 0（電話窓口は手順0件のまま ok）、再試行 0。期待トーン empathetic 3件／professional 9件 |
+| 既定3件 | エクスポートの感情に「neutral と 0.0 は不整合」の致命注記 | 3件×4分析すべて ok。professional の回答案は冒頭の謝罪・共感文が無くなった |
+| 分類30件 | 30/30 | 30/30（フォールバック 0・1.1円） |
+
+新しく見えたもの：会議室の予約で分類の一貫性評価（LLM 採点）が「other と理由文は不整合」の致命注記を付けた（疑問 No.17）。緊急度の一貫性評価は level も score も表と固定値から決まるため不要の見込み（疑問 No.16）。
+感情の答え合わせの自動化は No.78 に切り出した。
