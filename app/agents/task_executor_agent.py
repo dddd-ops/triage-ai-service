@@ -681,15 +681,18 @@ Find similar tickets. Return a JSON array with objects containing:
         }
 
     def _fallback_classification(self, task: Task) -> Dict[str, Any]:
-        """フォールバック: ルールベース分類"""
+        """フォールバック: ルールベース分類。
+        返す名前は 2026-09-01 の新6区分（valid_categories）に揃える。
+        2026-11-29 まで旧体系（technical_issue・billing_question・feature_request）を返しており、
+        評価側の valid_categories に無いため致命注記になっていた（No.74）"""
         content_lower = (task.ticket_title + " " + task.ticket_content).lower()
 
         if any(keyword in content_lower for keyword in ["ログイン", "login", "認証", "パスワード", "password"]):
-            category = "technical_issue"
+            category = "tech_trouble"      # 動かない・原因不明は技術サポートで切り分ける（ルール1）
         elif any(keyword in content_lower for keyword in ["請求", "billing", "支払い", "payment", "invoice"]):
-            category = "billing_question"
+            category = "billing"
         elif any(keyword in content_lower for keyword in ["要望", "request", "追加", "add", "機能", "feature"]):
-            category = "feature_request"
+            category = "feedback"
         else:
             category = "other"
 
