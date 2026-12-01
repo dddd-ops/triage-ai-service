@@ -212,33 +212,20 @@ class QualityEvaluatorAgent:
         if not (-1.0 <= overall_score <= 1.0):
             critical.append(Issue(message=f"Invalid overall_score range: {overall_score} (should be -1.0 to 1.0)", severity="critical", fixable=True))
 
-        # ラベルとスコアの一貫性チェック（LLM評価）
+        # ラベルとスコアの一貫性チェック（規則で判定。LLM の採点には掛けない）
+        # 2026-11-29 No.75：以前は LLM（evaluate_consistency）に採点させていたが、採点モデルが
+        # gpt-4o-mini になると「neutral と 0.0 は不整合」という致命注記を付けた。neutral の 0.0 は
+        # 定義（SENTIMENT_LABEL_RANGES）どおりの値で、文は正しい。区間の内外は規則で決まる事柄なので
+        # LLM に聞かない。区間外は「無効値」と同じ致命×修正可能（再試行で直る見込み）とする
         if criteria.check_consistency:
             label = result.get("label", "")
             if label and overall_score is not None:
-                # LLMによる一貫性評価
-                try:
-                    consistency_eval = await self.openai_service.evaluate_consistency(
-                        field1_name="sentiment_label",
-                        field1_value=label,
-                        field2_name="overall_score",
-                        field2_value=overall_score,
-                        context=f"Sentiment analysis: label={label}, score={overall_score} (expected range: -1.0 to 1.0)"
-                    )
-
-                    if not consistency_eval.get("consistent", True):
-                        critical.append(Issue(
-                            message=f"Label and score are inconsistent: {consistency_eval.get('reasoning', 'No explanation')}",
-                            severity="critical",
-                            fixable=False
-                        ))
-                    elif consistency_eval.get("confidence", 1.0) < 0.7:
-                        minor.append(Issue(message="Low confidence in consistency evaluation", severity="minor"))
-                except Exception as e:
-                    self.logger.warning("LLM consistency check failed, using fallback", error=str(e))
-                    # フォールバック: 範囲チェック
-                    if not self._check_sentiment_label_score_consistency(label, overall_score):
-                        minor.append(Issue(message="Label and score are inconsistent (fallback check)", severity="minor"))
+                if not self._check_sentiment_label_score_consistency(label, overall_score):
+                    critical.append(Issue(
+                        message=f"Label and score are inconsistent: label={label}, score={overall_score} is outside the label's range",
+                        severity="critical",
+                        fixable=True
+                    ))
 
         verdict, retryable = decide_verdict(critical, minor, retry_count=retry_count)
         return Evaluation(
