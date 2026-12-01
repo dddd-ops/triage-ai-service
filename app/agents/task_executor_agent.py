@@ -70,13 +70,13 @@ class TaskExecutorAgent:
             # フィードバックがある場合は、それを考慮してプロンプトを調整
             prompt = self._build_prompt(task, feedback)
 
-            # タスクタイプに応じた実行
+            # タスクタイプに応じた実行（再試行時は feedback を渡し、前回の指摘を LLM に届ける・No.72）
             if task.type == "classification":
-                result = await self._execute_classification(task, prompt)
+                result = await self._execute_classification(task, prompt, feedback)
             elif task.type == "sentiment":
-                result = await self._execute_sentiment(task, prompt)
+                result = await self._execute_sentiment(task, prompt, feedback)
             elif task.type == "urgency":
-                result = await self._execute_urgency(task, prompt)
+                result = await self._execute_urgency(task, prompt, feedback)
             elif task.type == "similar_tickets":
                 result = await self._execute_similar_tickets(task, prompt)
             elif task.type == "response_generation":
@@ -133,6 +133,16 @@ class TaskExecutorAgent:
                 timestamp=datetime.utcnow()
             )
 
+    @staticmethod
+    def _feedback_text(feedback: Optional[AgentFeedback], label: str = "前回の結果への指摘（必ず直すこと）") -> str:
+        """再試行時に LLM へ渡す「前回の指摘」の文。context_info の末尾に連結する。
+        2026-12-02 No.72：回答案だけが持っていた仕組みを分類・緊急度・感情にも広げた
+        （LangChain 経路はテンプレ変数しか渡さないため、_build_prompt の文は届いていなかった）。
+        初回（feedback なし）や合格の評価では空文字を返す"""
+        if feedback and not feedback.passed and feedback.specific_issues:
+            return f"\n\n{label}:\n" + "\n".join(f"- {issue}" for issue in feedback.specific_issues)
+        return ""
+
     def _build_prompt(self, task: Task, feedback: Optional[AgentFeedback]) -> str:
         """プロンプト構築（フィードバックを考慮）"""
         base_prompt = f"""
@@ -164,19 +174,22 @@ Content: {task.ticket_content}
 
         return base_prompt.strip()
 
-    async def _execute_classification(self, task: Task, prompt: str) -> Dict[str, Any]:
+    async def _execute_classification(
+        self, task: Task, prompt: str, feedback: Optional[AgentFeedback] = None
+    ) -> Dict[str, Any]:
         """分類タスク実行（LLM使用、LangChain対応）"""
         from app.core.quality_config import QUALITY_THRESHOLDS
 
         # 有効なカテゴリリスト
         valid_categories = QUALITY_THRESHOLDS["classification"]["valid_categories"]
+        feedback_text = self._feedback_text(feedback)
 
         try:
             # 2026-09-14 第2期-4：分類だけ Bedrock（Claude）へ差し替えられる。
             # 同じプロンプト（ClassificationPromptTemplate）を bedrock_service 側で展開して渡す。
             # 以降のバリデーション（カテゴリの妥当性・信頼度の範囲）は OpenAI 経路と共通
             if settings.CLASSIFICATION_PROVIDER in ("bedrock", "anthropic"):
-                context_info = ClassificationPromptTemplate.format_context(task.context or {})
+                context_info = ClassificationPromptTemplate.format_context(task.context or {}) + feedback_text
                 reply = await self._bedrock().classify(
                     ticket_title=task.ticket_title,
                     ticket_content=task.ticket_content,
@@ -191,8 +204,8 @@ Content: {task.ticket_content}
                 # プロンプトテンプレートを作成
                 prompt_template = ClassificationPromptTemplate.create()
 
-                # コンテキスト情報をフォーマット
-                context_info = ClassificationPromptTemplate.format_context(task.context or {})
+                # コンテキスト情報をフォーマット（再試行時は前回の指摘を末尾に連結）
+                context_info = ClassificationPromptTemplate.format_context(task.context or {}) + feedback_text
 
                 # LangChainチェーンを実行
                 response = await self.openai_service.langchain_service.invoke_chain(
@@ -224,6 +237,7 @@ Now classify the following ticket:
 
 Title: {task.ticket_title}
 Content: {task.ticket_content}
+{feedback_text}
 
 Return a JSON object with the following structure:
 {{
@@ -279,11 +293,14 @@ Return a JSON object with the following structure:
             # フォールバック: ルールベース分類
             return self._fallback_classification(task)
 
-    async def _execute_sentiment(self, task: Task, prompt: str) -> Dict[str, Any]:
+    async def _execute_sentiment(
+        self, task: Task, prompt: str, feedback: Optional[AgentFeedback] = None
+    ) -> Dict[str, Any]:
         """感情分析タスク実行（LLM使用、LangChain対応）"""
         from app.core.quality_config import SENTIMENT_LABEL_RANGES, QUALITY_THRESHOLDS
 
         valid_labels = QUALITY_THRESHOLDS["sentiment"]["valid_labels"]
+        feedback_text = self._feedback_text(feedback)
 
         try:
             # LangChainを使用する場合
@@ -291,8 +308,8 @@ Return a JSON object with the following structure:
                 # プロンプトテンプレートを作成
                 prompt_template = SentimentPromptTemplate.create()
 
-                # コンテキスト情報をフォーマット
-                context_info = SentimentPromptTemplate.format_context(task.context or {})
+                # コンテキスト情報をフォーマット（再試行時は前回の指摘を末尾に連結・No.72）
+                context_info = SentimentPromptTemplate.format_context(task.context or {}) + feedback_text
 
                 # LangChainチェーンを実行
                 response = await self.openai_service.langchain_service.invoke_chain(
@@ -314,6 +331,7 @@ Analyze the sentiment of the following support ticket:
 
 Title: {task.ticket_title}
 Content: {task.ticket_content}
+{feedback_text}
 
 Return a JSON object with the following structure:
 {{
@@ -409,12 +427,15 @@ The label must match the score range:
                 "fallback": True,  # LLM失敗時のフォールバックであることを機械で判別するための印・No.30
             }
 
-    async def _execute_urgency(self, task: Task, prompt: str) -> Dict[str, Any]:
+    async def _execute_urgency(
+        self, task: Task, prompt: str, feedback: Optional[AgentFeedback] = None
+    ) -> Dict[str, Any]:
         """緊急度判定タスク実行（LLM使用、LangChain対応）"""
         from app.core.quality_config import QUALITY_THRESHOLDS
 
         valid_levels = QUALITY_THRESHOLDS["urgency"]["valid_levels"]
         level_mapping = QUALITY_THRESHOLDS["urgency"]["level_score_mapping"]
+        feedback_text = self._feedback_text(feedback)
 
         # コンテキスト情報を取得（顧客ティアは後で使用）
         customer_tier = "standard"
@@ -429,8 +450,8 @@ The label must match the score range:
                 # プロンプトテンプレートを作成
                 prompt_template = UrgencyPromptTemplate.create()
 
-                # コンテキスト情報をフォーマット
-                context_info = UrgencyPromptTemplate.format_context(task.context or {})
+                # コンテキスト情報をフォーマット（再試行時は前回の指摘を末尾に連結・No.72）
+                context_info = UrgencyPromptTemplate.format_context(task.context or {}) + feedback_text
 
                 # LangChainチェーンを実行
                 response = await self.openai_service.langchain_service.invoke_chain(
@@ -465,7 +486,7 @@ Assess the following support ticket:
 
 Title: {task.ticket_title}
 Content: {task.ticket_content}
-{context_info}
+{context_info}{feedback_text}
 """
 
                 messages = [
@@ -534,11 +555,7 @@ Content: {task.ticket_content}
         evidence_text, sources = build_evidence(context)
 
         # 再試行時：前回の指摘（根拠のない具体情報 など）を必ず直す指示として添える
-        feedback_text = ""
-        if feedback and not feedback.passed and feedback.specific_issues:
-            feedback_text = "\n\n前回の回答案への指摘（必ず直すこと）:\n" + "\n".join(
-                f"- {issue}" for issue in feedback.specific_issues
-            )
+        feedback_text = self._feedback_text(feedback, label="前回の回答案への指摘（必ず直すこと）")
 
         try:
             if settings.USE_LANGCHAIN and hasattr(self.openai_service, "langchain_service"):
