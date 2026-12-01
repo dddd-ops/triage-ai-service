@@ -515,11 +515,13 @@ class QualityEvaluatorAgent:
         if len(response_text) > max_length:
             minor.append(Issue(message=f"Response too long: {len(response_text)} > {max_length}", severity="minor"))
 
-        # ステップの有無チェック
-        if thresholds["require_steps"]:
+        # ステップの有無チェック（No.65：分類が how_to・tech_trouble のときだけ必須）
+        # 分類の結果は司令塔が metadata["analysis_results"] に渡す。未実行なら必須にしない
+        category = (((task_result.metadata or {}).get("analysis_results") or {}).get("classification") or {}).get("category")
+        if category in thresholds["steps_required_categories"]:
             steps = result.get("steps", [])
             if not steps or len(steps) == 0:
-                critical.append(Issue(message="Missing 'steps' field (required)", severity="critical", fixable=True))
+                critical.append(Issue(message=f"Missing 'steps' field (required for category={category})", severity="critical", fixable=True))
 
         # 根拠のない具体情報（2026-09-06 簡易RAG・No.59）
         # 渡した根拠（sources.text）と顧客の問合せ文のどこにも無い電話番号・URL・金額・絶対日付は

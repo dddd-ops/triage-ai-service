@@ -51,7 +51,10 @@ QUALITY_THRESHOLDS: Dict[str, Dict[str, Any]] = {
     "response_generation": {
         "min_length": 100,
         "max_length": 2000,
-        "require_steps": True,
+        # 手順（steps）が必須になる分類。2026-12-02 No.65：以前は require_steps=True の一律で、
+        # 案内だけで足りる問合せ（電話番号の案内など）でも steps 欠落が致命×修正可能になり再試行が走っていた。
+        # 使い方（how_to）と技術トラブル（tech_trouble）だけ必須。分類が未実行のときも必須にしない
+        "steps_required_categories": ["how_to", "tech_trouble"],
         "tone_check": True,
         "require_empathy": True,
         "min_helpfulness_score": 0.7,
