@@ -384,3 +384,29 @@ AWS サポートの回答（2026-11-06）は「上限緩和は不可、利用実
 
 新しく見えたもの：会議室の予約で分類の一貫性評価（LLM 採点）が「other と理由文は不整合」の致命注記を付けた（疑問 No.17）。緊急度の一貫性評価は level も score も表と固定値から決まるため不要の見込み（疑問 No.16）。
 感情の答え合わせの自動化は No.78 に切り出した。
+
+## 12. 開発衛生の最小セット（2026-12-10・第3期-0・No.82・61）
+
+第3期（画面→データ層→書き戻し）に入る前の足場として、「AI へのルール」「検査」「CI」を足した。AI の処理と API の振る舞いは変えていない。手順と結果表は `..\04_動作確認\動作確認_第3期_開発衛生_手順と結果.html`。
+
+| 置き場所 | 役割 |
+|---|---|
+| `AGENTS.md` | AI コーディングエージェントへの作業指示（コードの書き方・既存 API は互換を保つ約束・テストの約束・秘密情報と入力してよい情報・AI が触る範囲と人のレビューゲート・必須の検証コマンド）。`CLAUDE.md` は参照のみ |
+| `pyproject.toml` | ruff の設定。規則 E・W・F・I・B、行長 120、既存の長い行（E501）は除外 |
+| `.pre-commit-config.yaml` | 8章の衛生チェックに ruff check（自動修正つき）と ruff format を追加。コミットのたびに走る |
+| `.github\workflows\ci.yml` | GitHub Actions。push と pull_request で ruff → pytest → pip-audit → bandit（-ll）→ gitleaks の5段。LLM は呼ばない |
+| `docs\SECURITY_POLICY.md` | 脆弱性対応の基準：重大度4段と期限（Critical 7日／High 30日／Medium 90日／Low 定期）、混入時の手順、記録の型、対応の記録 |
+| `docs\pip-audit-exceptions.txt` | pip-audit の保留リスト（既知 29件・期限 2027-01-09・理由つき）。CI はここにある ID だけ除外し、新しい脆弱性は止める |
+| `Dockerfile` | 専用ユーザー appuser（UID 10001）で実行（非 root） |
+
+### 導入時の実測（2026-12-10）
+
+| 検査 | 導入前 | 導入後 |
+|---|---|---|
+| ruff（E・W・F・I・B・行長120） | 421件（E501 329／I001 46／F401 15／F541 12 ほか） | 0件。自動修正と整形 47ファイル、手修正 7箇所（未使用変数3・`raise from` 2・`zip(strict=False)` 2） |
+| bandit -ll | High 1（`retrieval_service.py` の sha1） | 0件（`usedforsecurity=False` を明示。キャッシュ鍵で暗号用途ではない） |
+| pip-audit | 29件（starlette 7・langchain 系 21・python-dotenv 1） | 保留リスト適用で 0件。版上げは No.83 |
+| pytest | 111件 PASS | 111件 PASS（`.env` 無しでも PASS） |
+
+手元で全部流す：`.venv\Scripts\python.exe -m pre_commit run --all-files`（ruff・衛生8本・pytest）。pip-audit と bandit は手順書 05節のコマンド。gitleaks は Actions 側だけ（手元の exe は Windows のアプリケーション制御で止まる可能性があるため入れない）。
+GitHub の非公開リポジトリ作成・リモート登録・初回 push・ブランチ保護はユーザーが行う（手順書 03・04節）。CI の5段が緑になることは push 後に確認する。
