@@ -2,6 +2,7 @@
 期待トーンはモデルの自己申告（result["tone"]）ではなく、感情ラベルから規則で決める（2値）：
 negative／very_negative → empathetic、それ以外（neutral・positive・very_positive・未実行）→ professional。
 トーン不一致は致命ではなく軽微（合否に影響しない）。"""
+
 import asyncio
 from datetime import datetime
 
@@ -11,19 +12,22 @@ from app.agents.quality_evaluator_agent import QualityEvaluatorAgent
 from app.agents.task_executor_agent import TaskExecutorAgent
 from app.core.config import settings
 from app.core.quality_config import expected_tone_for
-from app.models.agent_schemas import Task, TaskResult, QualityCriteria
+from app.models.agent_schemas import QualityCriteria, Task, TaskResult
 
 
 # --- 規則そのもの -----------------------------------------------------------------
-@pytest.mark.parametrize("label,expected", [
-    ("very_negative", "empathetic"),
-    ("negative", "empathetic"),
-    ("neutral", "professional"),
-    ("positive", "professional"),
-    ("very_positive", "professional"),
-    (None, "professional"),
-    ("unknown_label", "professional"),
-])
+@pytest.mark.parametrize(
+    "label,expected",
+    [
+        ("very_negative", "empathetic"),
+        ("negative", "empathetic"),
+        ("neutral", "professional"),
+        ("positive", "professional"),
+        ("very_positive", "professional"),
+        (None, "professional"),
+        ("unknown_label", "professional"),
+    ],
+)
 def test_期待トーンは感情ラベルから2値で決まる(label, expected):
     assert expected_tone_for(label) == expected
 
@@ -47,11 +51,13 @@ def _eval(result: dict, analysis_results=None):
     meta = {"task_type": "response_generation", "ticket_content": "教えてください"}
     if analysis_results is not None:
         meta["analysis_results"] = analysis_results
-    tr = TaskResult(task_id="t", success=True, result=result, execution_time_ms=1,
-                    timestamp=datetime.utcnow(), metadata=meta)
+    tr = TaskResult(
+        task_id="t", success=True, result=result, execution_time_ms=1, timestamp=datetime.utcnow(), metadata=meta
+    )
     llm = _ToneLLM()
-    ev = asyncio.run(QualityEvaluatorAgent(openai_service=llm).evaluate_result(
-        tr, QualityCriteria(), "response_generation"))
+    ev = asyncio.run(
+        QualityEvaluatorAgent(openai_service=llm).evaluate_result(tr, QualityCriteria(), "response_generation")
+    )
     return ev, llm
 
 
@@ -99,8 +105,9 @@ class _OpenAIStub:
 
 def _run_response(context):
     svc = _OpenAIStub()
-    task = Task(id="t1", type="response_generation", ticket_id=1, ticket_title="件名",
-                ticket_content="本文", context=context)
+    task = Task(
+        id="t1", type="response_generation", ticket_id=1, ticket_title="件名", ticket_content="本文", context=context
+    )
     result = asyncio.run(TaskExecutorAgent(svc).execute_task(task))
     return result, svc.langchain_service.inputs[-1]
 

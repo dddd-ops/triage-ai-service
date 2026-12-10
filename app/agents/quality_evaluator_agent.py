@@ -4,13 +4,13 @@ Quality Evaluator Agent - 品質評価AIエージェント
 """
 
 import time
-from typing import Dict, Any, List, Optional
-from datetime import datetime
+from typing import List, Optional
+
 from loguru import logger
 
-from app.services.openai_service import OpenAIService
-from app.models.agent_schemas import TaskResult, QualityCriteria, Evaluation, AgentFeedback, Issue
 from app.core.verdict import decide_verdict
+from app.models.agent_schemas import AgentFeedback, Evaluation, Issue, QualityCriteria, TaskResult
+from app.services.openai_service import OpenAIService
 
 
 class QualityEvaluatorAgent:
@@ -21,11 +21,7 @@ class QualityEvaluatorAgent:
         self.logger = logger
 
     async def evaluate_result(
-        self,
-        task_result: TaskResult,
-        criteria: QualityCriteria,
-        original_task_type: str,
-        retry_count: int = 0
+        self, task_result: TaskResult, criteria: QualityCriteria, original_task_type: str, retry_count: int = 0
     ) -> Evaluation:
         """
         タスク実行結果を評価
@@ -51,17 +47,23 @@ class QualityEvaluatorAgent:
             if not task_result.success:
                 issue = Issue(message="Task execution failed", severity="critical", fixable=False)
                 return Evaluation(
-                    verdict="ok_with_notes", critical_issues=[issue],
-                    passed=False, score=None, issues=[issue.message],
-                    feedback="The task execution failed. Please retry with improved error handling."
+                    verdict="ok_with_notes",
+                    critical_issues=[issue],
+                    passed=False,
+                    score=None,
+                    issues=[issue.message],
+                    feedback="The task execution failed. Please retry with improved error handling.",
                 )
 
             if not task_result.result:
                 issue = Issue(message="No result data", severity="critical", fixable=False)
                 return Evaluation(
-                    verdict="ok_with_notes", critical_issues=[issue],
-                    passed=False, score=None, issues=[issue.message],
-                    feedback="The task execution did not return any result data."
+                    verdict="ok_with_notes",
+                    critical_issues=[issue],
+                    passed=False,
+                    score=None,
+                    issues=[issue.message],
+                    feedback="The task execution did not return any result data.",
                 )
 
             # タスクタイプに応じた評価
@@ -91,7 +93,7 @@ class QualityEvaluatorAgent:
                 task_id=task_id,
                 passed=evaluation.passed,
                 score=evaluation.score,
-                evaluation_time_ms=evaluation_time_ms
+                evaluation_time_ms=evaluation_time_ms,
             )
 
             return evaluation
@@ -101,16 +103,16 @@ class QualityEvaluatorAgent:
 
             issue = Issue(message=f"Evaluation error: {str(e)}", severity="critical", fixable=False)
             return Evaluation(
-                verdict="ok_with_notes", critical_issues=[issue],
-                passed=False, score=None, issues=[issue.message],
-                feedback="An error occurred during quality evaluation."
+                verdict="ok_with_notes",
+                critical_issues=[issue],
+                passed=False,
+                score=None,
+                issues=[issue.message],
+                feedback="An error occurred during quality evaluation.",
             )
 
     async def _evaluate_classification(
-        self,
-        task_result: TaskResult,
-        criteria: QualityCriteria,
-        retry_count: int = 0
+        self, task_result: TaskResult, criteria: QualityCriteria, retry_count: int = 0
     ) -> Evaluation:
         """分類結果の評価"""
         from app.core.quality_config import QUALITY_THRESHOLDS
@@ -135,7 +137,9 @@ class QualityEvaluatorAgent:
         # 信頼度チェック
         confidence = result.get("confidence", 0.0)
         if confidence < criteria.min_confidence:
-            minor.append(Issue(message=f"Confidence too low: {confidence} < {criteria.min_confidence}", severity="minor"))
+            minor.append(
+                Issue(message=f"Confidence too low: {confidence} < {criteria.min_confidence}", severity="minor")
+            )
 
         # 推論の有無チェック
         if criteria.require_reasoning and "reasoning" not in result:
@@ -153,30 +157,38 @@ class QualityEvaluatorAgent:
                             field1_value=category,
                             field2_name="reasoning",
                             field2_value=reasoning,
-                            context=f"Classification task: category={category}, reasoning={reasoning}"
+                            context=f"Classification task: category={category}, reasoning={reasoning}",
                         )
 
                         if not consistency_eval.get("consistent", True):
-                            critical.append(Issue(
-                                message=f"Category and reasoning are inconsistent: {consistency_eval.get('reasoning', 'No explanation')}",
-                                severity="critical",
-                                fixable=False
-                            ))
+                            critical.append(
+                                Issue(
+                                    message=f"Category and reasoning are inconsistent: {consistency_eval.get('reasoning', 'No explanation')}",
+                                    severity="critical",
+                                    fixable=False,
+                                )
+                            )
                         elif consistency_eval.get("confidence", 1.0) < 0.7:
                             minor.append(Issue(message="Low confidence in consistency evaluation", severity="minor"))
                     except Exception as e:
                         self.logger.warning("LLM consistency check failed", error=str(e))
-                        minor.append(Issue(message="Consistency check skipped (LLM evaluation unavailable)", severity="minor"))
+                        minor.append(
+                            Issue(message="Consistency check skipped (LLM evaluation unavailable)", severity="minor")
+                        )
                 else:
                     # openai_serviceが無い経路（構造チェックのみ）はLLM評価をスキップする
-                    minor.append(Issue(message="Consistency check skipped (LLM evaluation unavailable)", severity="minor"))
+                    minor.append(
+                        Issue(message="Consistency check skipped (LLM evaluation unavailable)", severity="minor")
+                    )
 
         # 完全性チェック
         if criteria.check_completeness:
             required_fields = ["category", "confidence"]
             for field in required_fields:
                 if field not in result or result[field] is None:
-                    critical.append(Issue(message=f"Missing or null value for '{field}'", severity="critical", fixable=True))
+                    critical.append(
+                        Issue(message=f"Missing or null value for '{field}'", severity="critical", fixable=True)
+                    )
 
         verdict, retryable = decide_verdict(critical, minor, retry_count=retry_count)
         return Evaluation(
@@ -190,10 +202,7 @@ class QualityEvaluatorAgent:
         )
 
     async def _evaluate_sentiment(
-        self,
-        task_result: TaskResult,
-        criteria: QualityCriteria,
-        retry_count: int = 0
+        self, task_result: TaskResult, criteria: QualityCriteria, retry_count: int = 0
     ) -> Evaluation:
         """感情分析結果の評価"""
         result = task_result.result
@@ -210,7 +219,13 @@ class QualityEvaluatorAgent:
         # スコア範囲チェック
         overall_score = result.get("overall_score", 0.0)
         if not (-1.0 <= overall_score <= 1.0):
-            critical.append(Issue(message=f"Invalid overall_score range: {overall_score} (should be -1.0 to 1.0)", severity="critical", fixable=True))
+            critical.append(
+                Issue(
+                    message=f"Invalid overall_score range: {overall_score} (should be -1.0 to 1.0)",
+                    severity="critical",
+                    fixable=True,
+                )
+            )
 
         # ラベルとスコアの一貫性チェック（規則で判定。LLM の採点には掛けない）
         # 2026-11-29 No.75：以前は LLM（evaluate_consistency）に採点させていたが、採点モデルが
@@ -221,11 +236,13 @@ class QualityEvaluatorAgent:
             label = result.get("label", "")
             if label and overall_score is not None:
                 if not self._check_sentiment_label_score_consistency(label, overall_score):
-                    critical.append(Issue(
-                        message=f"Label and score are inconsistent: label={label}, score={overall_score} is outside the label's range",
-                        severity="critical",
-                        fixable=True
-                    ))
+                    critical.append(
+                        Issue(
+                            message=f"Label and score are inconsistent: label={label}, score={overall_score} is outside the label's range",
+                            severity="critical",
+                            fixable=True,
+                        )
+                    )
 
         verdict, retryable = decide_verdict(critical, minor, retry_count=retry_count)
         return Evaluation(
@@ -239,10 +256,7 @@ class QualityEvaluatorAgent:
         )
 
     async def _evaluate_urgency(
-        self,
-        task_result: TaskResult,
-        criteria: QualityCriteria,
-        retry_count: int = 0
+        self, task_result: TaskResult, criteria: QualityCriteria, retry_count: int = 0
     ) -> Evaluation:
         """緊急度判定結果の評価"""
         result = task_result.result
@@ -259,7 +273,13 @@ class QualityEvaluatorAgent:
         # スコア範囲チェック
         urgency_score = result.get("score", 0.0)
         if not (0.0 <= urgency_score <= 1.0):
-            critical.append(Issue(message=f"Invalid urgency score range: {urgency_score} (should be 0.0 to 1.0)", severity="critical", fixable=True))
+            critical.append(
+                Issue(
+                    message=f"Invalid urgency score range: {urgency_score} (should be 0.0 to 1.0)",
+                    severity="critical",
+                    fixable=True,
+                )
+            )
 
         # レベルとスコアの一貫性チェック（LLM評価）
         if criteria.check_consistency:
@@ -272,22 +292,26 @@ class QualityEvaluatorAgent:
                         field1_value=level,
                         field2_name="urgency_score",
                         field2_value=urgency_score,
-                        context=f"Urgency assessment: level={level}, score={urgency_score} (expected range: 0.0 to 1.0)"
+                        context=f"Urgency assessment: level={level}, score={urgency_score} (expected range: 0.0 to 1.0)",
                     )
 
                     if not consistency_eval.get("consistent", True):
-                        critical.append(Issue(
-                            message=f"Level and score are inconsistent: {consistency_eval.get('reasoning', 'No explanation')}",
-                            severity="critical",
-                            fixable=False
-                        ))
+                        critical.append(
+                            Issue(
+                                message=f"Level and score are inconsistent: {consistency_eval.get('reasoning', 'No explanation')}",
+                                severity="critical",
+                                fixable=False,
+                            )
+                        )
                     elif consistency_eval.get("confidence", 1.0) < 0.7:
                         minor.append(Issue(message="Low confidence in consistency evaluation", severity="minor"))
                 except Exception as e:
                     self.logger.warning("LLM consistency check failed, using fallback", error=str(e))
                     # フォールバック: 範囲チェック
                     if not self._check_urgency_level_score_consistency(level, urgency_score):
-                        minor.append(Issue(message="Level and score are inconsistent (fallback check)", severity="minor"))
+                        minor.append(
+                            Issue(message="Level and score are inconsistent (fallback check)", severity="minor")
+                        )
 
         verdict, retryable = decide_verdict(critical, minor, retry_count=retry_count)
         return Evaluation(
@@ -301,10 +325,7 @@ class QualityEvaluatorAgent:
         )
 
     async def _evaluate_similar_tickets(
-        self,
-        task_result: TaskResult,
-        criteria: QualityCriteria,
-        retry_count: int = 0
+        self, task_result: TaskResult, criteria: QualityCriteria, retry_count: int = 0
     ) -> Evaluation:
         """類似チケット検索結果の評価"""
         result = task_result.result
@@ -333,11 +354,19 @@ class QualityEvaluatorAgent:
                 if "id" not in ticket:
                     critical.append(Issue(message=f"Ticket {i}: Missing 'id' field", severity="critical", fixable=True))
                 if "similarity_score" not in ticket:
-                    critical.append(Issue(message=f"Ticket {i}: Missing 'similarity_score' field", severity="critical", fixable=True))
+                    critical.append(
+                        Issue(
+                            message=f"Ticket {i}: Missing 'similarity_score' field", severity="critical", fixable=True
+                        )
+                    )
                 else:
                     sim_score = ticket.get("similarity_score", 0.0)
                     if not (0.0 <= sim_score <= 1.0):
-                        critical.append(Issue(message=f"Ticket {i}: Invalid similarity_score range", severity="critical", fixable=True))
+                        critical.append(
+                            Issue(
+                                message=f"Ticket {i}: Invalid similarity_score range", severity="critical", fixable=True
+                            )
+                        )
 
         verdict, retryable = decide_verdict(critical, minor, retry_count=retry_count)
         return Evaluation(
@@ -351,10 +380,7 @@ class QualityEvaluatorAgent:
         )
 
     async def _evaluate_comprehensive(
-        self,
-        task_result: TaskResult,
-        criteria: QualityCriteria,
-        retry_count: int = 0
+        self, task_result: TaskResult, criteria: QualityCriteria, retry_count: int = 0
     ) -> Evaluation:
         """包括的分析結果の評価"""
         result = task_result.result
@@ -364,45 +390,45 @@ class QualityEvaluatorAgent:
         # 各分析タイプの結果を評価
         if "classification" in result:
             classification_result = TaskResult(
-                task_id=f"{task_result.task_id}_classification",
-                success=True,
-                result=result["classification"]
+                task_id=f"{task_result.task_id}_classification", success=True, result=result["classification"]
             )
             classification_eval = await self._evaluate_classification(classification_result, criteria, retry_count)
             if not classification_eval.passed:
-                critical.append(Issue(
-                    message=f"Classification: {', '.join(classification_eval.issues)}",
-                    severity="critical",
-                    fixable=any(i.fixable for i in classification_eval.critical_issues)
-                ))
+                critical.append(
+                    Issue(
+                        message=f"Classification: {', '.join(classification_eval.issues)}",
+                        severity="critical",
+                        fixable=any(i.fixable for i in classification_eval.critical_issues),
+                    )
+                )
 
         if "sentiment" in result:
             sentiment_result = TaskResult(
-                task_id=f"{task_result.task_id}_sentiment",
-                success=True,
-                result=result["sentiment"]
+                task_id=f"{task_result.task_id}_sentiment", success=True, result=result["sentiment"]
             )
             sentiment_eval = await self._evaluate_sentiment(sentiment_result, criteria, retry_count)
             if not sentiment_eval.passed:
-                critical.append(Issue(
-                    message=f"Sentiment: {', '.join(sentiment_eval.issues)}",
-                    severity="critical",
-                    fixable=any(i.fixable for i in sentiment_eval.critical_issues)
-                ))
+                critical.append(
+                    Issue(
+                        message=f"Sentiment: {', '.join(sentiment_eval.issues)}",
+                        severity="critical",
+                        fixable=any(i.fixable for i in sentiment_eval.critical_issues),
+                    )
+                )
 
         if "urgency" in result:
             urgency_result = TaskResult(
-                task_id=f"{task_result.task_id}_urgency",
-                success=True,
-                result=result["urgency"]
+                task_id=f"{task_result.task_id}_urgency", success=True, result=result["urgency"]
             )
             urgency_eval = await self._evaluate_urgency(urgency_result, criteria, retry_count)
             if not urgency_eval.passed:
-                critical.append(Issue(
-                    message=f"Urgency: {', '.join(urgency_eval.issues)}",
-                    severity="critical",
-                    fixable=any(i.fixable for i in urgency_eval.critical_issues)
-                ))
+                critical.append(
+                    Issue(
+                        message=f"Urgency: {', '.join(urgency_eval.issues)}",
+                        severity="critical",
+                        fixable=any(i.fixable for i in urgency_eval.critical_issues),
+                    )
+                )
 
         verdict, retryable = decide_verdict(critical, minor, retry_count=retry_count)
         return Evaluation(
@@ -416,10 +442,7 @@ class QualityEvaluatorAgent:
         )
 
     async def _evaluate_generic(
-        self,
-        task_result: TaskResult,
-        criteria: QualityCriteria,
-        retry_count: int = 0
+        self, task_result: TaskResult, criteria: QualityCriteria, retry_count: int = 0
     ) -> Evaluation:
         """汎用的な評価"""
         result = task_result.result
@@ -451,7 +474,7 @@ class QualityEvaluatorAgent:
             "negative": (-0.6, -0.2),
             "neutral": (-0.2, 0.2),
             "positive": (0.2, 0.6),
-            "very_positive": (0.6, 1.0)
+            "very_positive": (0.6, 1.0),
         }
 
         if label not in label_ranges:
@@ -462,12 +485,7 @@ class QualityEvaluatorAgent:
 
     def _check_urgency_level_score_consistency(self, level: str, score: float) -> bool:
         """緊急度レベルとスコアの一貫性チェック"""
-        level_ranges = {
-            "low": (0.0, 0.3),
-            "medium": (0.3, 0.6),
-            "high": (0.6, 0.8),
-            "critical": (0.8, 1.0)
-        }
+        level_ranges = {"low": (0.0, 0.3), "medium": (0.3, 0.6), "high": (0.6, 0.8), "critical": (0.8, 1.0)}
 
         if level not in level_ranges:
             return False
@@ -476,10 +494,7 @@ class QualityEvaluatorAgent:
         return min_score <= score <= max_score
 
     async def _evaluate_response_generation(
-        self,
-        task_result: TaskResult,
-        criteria: QualityCriteria,
-        retry_count: int = 0
+        self, task_result: TaskResult, criteria: QualityCriteria, retry_count: int = 0
     ) -> Evaluation:
         """回答案生成結果の評価"""
         from app.core.quality_config import QUALITY_THRESHOLDS
@@ -517,16 +532,25 @@ class QualityEvaluatorAgent:
 
         # ステップの有無チェック（No.65：分類が how_to・tech_trouble のときだけ必須）
         # 分類の結果は司令塔が metadata["analysis_results"] に渡す。未実行なら必須にしない
-        category = (((task_result.metadata or {}).get("analysis_results") or {}).get("classification") or {}).get("category")
+        category = (((task_result.metadata or {}).get("analysis_results") or {}).get("classification") or {}).get(
+            "category"
+        )
         if category in thresholds["steps_required_categories"]:
             steps = result.get("steps", [])
             if not steps or len(steps) == 0:
-                critical.append(Issue(message=f"Missing 'steps' field (required for category={category})", severity="critical", fixable=True))
+                critical.append(
+                    Issue(
+                        message=f"Missing 'steps' field (required for category={category})",
+                        severity="critical",
+                        fixable=True,
+                    )
+                )
 
         # 根拠のない具体情報（2026-09-06 簡易RAG・No.59）
         # 渡した根拠（sources.text）と顧客の問合せ文のどこにも無い電話番号・URL・金額・絶対日付は
         # ハルシネーションの疑いとして致命・修正可能にする（再試行1回で直る見込みがあるため fixable）
         from app.core.grounding import find_ungrounded_specifics
+
         sources = result.get("sources") or []
         grounding_text = "\n".join(str(s.get("text", "")) for s in sources)
         grounding_text += "\n" + str((task_result.metadata or {}).get("ticket_content", ""))
@@ -534,16 +558,20 @@ class QualityEvaluatorAgent:
         # 紛れ込みうるため、照合対象のテキストに含める
         checked_text = (
             response_text
-            + "\n" + "\n".join(str(s) for s in (result.get("steps") or []))
-            + "\n" + "\n".join(str(s) for s in (result.get("next_actions") or []))
+            + "\n"
+            + "\n".join(str(s) for s in (result.get("steps") or []))
+            + "\n"
+            + "\n".join(str(s) for s in (result.get("next_actions") or []))
         )
         ungrounded = find_ungrounded_specifics(checked_text, grounding_text)
         if ungrounded:
-            critical.append(Issue(
-                message="根拠のない具体情報: " + "、".join(ungrounded),
-                severity="critical",
-                fixable=True,
-            ))
+            critical.append(
+                Issue(
+                    message="根拠のない具体情報: " + "、".join(ungrounded),
+                    severity="critical",
+                    fixable=True,
+                )
+            )
 
         # トーンチェック（LLM評価）
         # 2026-12-02 No.64：期待トーンはモデルの自己申告（result["tone"]）ではなく、司令塔が渡した
@@ -551,14 +579,18 @@ class QualityEvaluatorAgent:
         # 申告と検出が食い違う」だけで致命注記になっていた（2026-09-06 実測 12件中9件）。
         # 不一致は致命ではなく軽微にする（合否に影響しない。担当者への参考情報）
         if thresholds["tone_check"]:
-            from app.core.quality_config import expected_tone_for, DEFAULT_EXPECTED_TONE
+            from app.core.quality_config import DEFAULT_EXPECTED_TONE, expected_tone_for
+
             analysis_results = (task_result.metadata or {}).get("analysis_results") or {}
             sentiment_label = (analysis_results.get("sentiment") or {}).get("label")
             expected_tone = expected_tone_for(sentiment_label)
             if not sentiment_label:
-                minor.append(Issue(
-                    message=f"期待トーンの根拠なし: 感情が未実行のため既定の {DEFAULT_EXPECTED_TONE} で評価",
-                    severity="minor"))
+                minor.append(
+                    Issue(
+                        message=f"期待トーンの根拠なし: 感情が未実行のため既定の {DEFAULT_EXPECTED_TONE} で評価",
+                        severity="minor",
+                    )
+                )
             response_text = result.get("response", "")
 
             if response_text:
@@ -566,16 +598,18 @@ class QualityEvaluatorAgent:
                     tone_eval = await self.openai_service.evaluate_tone(
                         text=response_text,
                         expected_tone=expected_tone,
-                        context=f"Customer support response. Expected tone: {expected_tone} (decided from sentiment={sentiment_label or 'unknown'})"
+                        context=f"Customer support response. Expected tone: {expected_tone} (decided from sentiment={sentiment_label or 'unknown'})",
                     )
 
                     if not tone_eval.get("appropriate", True):
                         detected_tone = tone_eval.get("detected_tone", "unknown")
                         reasoning = tone_eval.get("reasoning", "No explanation")
-                        minor.append(Issue(
-                            message=f"Tone mismatch: expected '{expected_tone}' (from sentiment={sentiment_label or 'unknown'}), detected '{detected_tone}'. {reasoning}",
-                            severity="minor"
-                        ))
+                        minor.append(
+                            Issue(
+                                message=f"Tone mismatch: expected '{expected_tone}' (from sentiment={sentiment_label or 'unknown'}), detected '{detected_tone}'. {reasoning}",
+                                severity="minor",
+                            )
+                        )
                     elif tone_eval.get("confidence", 1.0) < 0.7:
                         minor.append(Issue(message="Low confidence in tone evaluation", severity="minor"))
                 except Exception as e:
@@ -612,7 +646,7 @@ class QualityEvaluatorAgent:
                 usefulness_eval = await self.openai_service.evaluate_usefulness(
                     original_query=original_query,
                     generated_response=response_text,
-                    context=context if context else None
+                    context=context if context else None,
                 )
 
                 helpfulness_score = usefulness_eval.get("helpfulness_score", 0.0)
@@ -622,7 +656,9 @@ class QualityEvaluatorAgent:
                     reasoning = usefulness_eval.get("reasoning", "No explanation")
                     missing_elements = usefulness_eval.get("missing_elements", [])
 
-                    issue_msg = f"Response usefulness is low (score: {helpfulness_score:.2f} < {min_helpfulness}). {reasoning}"
+                    issue_msg = (
+                        f"Response usefulness is low (score: {helpfulness_score:.2f} < {min_helpfulness}). {reasoning}"
+                    )
                     if missing_elements:
                         issue_msg += f" Missing elements: {', '.join(missing_elements)}"
 
@@ -676,12 +712,7 @@ class QualityEvaluatorAgent:
 
         return suggestions
 
-    def _generate_feedback(
-        self,
-        task_result: TaskResult,
-        evaluation: Evaluation,
-        task_type: str
-    ) -> str:
+    def _generate_feedback(self, task_result: TaskResult, evaluation: Evaluation, task_type: str) -> str:
         """フィードバックメッセージの生成"""
         if evaluation.passed:
             return f"Quality evaluation passed for {task_type}. The result meets all quality criteria."
@@ -699,10 +730,7 @@ class QualityEvaluatorAgent:
         return "\n".join(feedback_parts)
 
     def create_feedback(
-        self,
-        task_result: TaskResult,
-        evaluation: Evaluation,
-        original_task_type: str
+        self, task_result: TaskResult, evaluation: Evaluation, original_task_type: str
     ) -> AgentFeedback:
         """エージェント間フィードバックの作成"""
         return AgentFeedback(
@@ -712,5 +740,5 @@ class QualityEvaluatorAgent:
             passed=evaluation.passed,
             feedback_message=evaluation.feedback or "No feedback provided",
             specific_issues=evaluation.issues,
-            suggested_improvements=evaluation.suggestions
+            suggested_improvements=evaluation.suggestions,
         )

@@ -12,6 +12,7 @@ sh からはそのパスを解決できず、毎回「pre-commit not found」で
 書き換える。pre-commit install をやり直したときは、このスクリプトを
 実行し直すこと。
 """
+
 import re
 import subprocess
 import sys
@@ -25,7 +26,8 @@ VENV_PYTHON_POSIX = ".venv/Scripts/python.exe"
 def main() -> int:
     subprocess.run(
         [sys.executable, "-m", "pre_commit", "install"],
-        cwd=REPO, check=True,
+        cwd=REPO,
+        check=True,
     )
 
     text = HOOK.read_text(encoding="utf-8", errors="surrogateescape")

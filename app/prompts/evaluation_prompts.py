@@ -2,7 +2,8 @@
 品質評価用プロンプトテンプレート
 """
 
-from typing import Dict, Any
+from typing import Any, Dict
+
 from langchain_core.prompts import ChatPromptTemplate
 
 
@@ -28,10 +29,7 @@ Field 2 ({field2_name}): {field2_value}
 
 Context: {context}"""
 
-        return ChatPromptTemplate.from_messages([
-            ("system", system_template),
-            ("human", human_template)
-        ])
+        return ChatPromptTemplate.from_messages([("system", system_template), ("human", human_template)])
 
 
 class ToneEvaluationPromptTemplate:
@@ -57,10 +55,7 @@ Response text: {text}
 
 Context: {context}"""
 
-        return ChatPromptTemplate.from_messages([
-            ("system", system_template),
-            ("human", human_template)
-        ])
+        return ChatPromptTemplate.from_messages([("system", system_template), ("human", human_template)])
 
 
 class UsefulnessEvaluationPromptTemplate:
@@ -87,10 +82,7 @@ Generated response: {generated_response}
 
 {context_info}"""
 
-        return ChatPromptTemplate.from_messages([
-            ("system", system_template),
-            ("human", human_template)
-        ])
+        return ChatPromptTemplate.from_messages([("system", system_template), ("human", human_template)])
 
     @staticmethod
     def format_context(context: Dict[str, Any]) -> str:

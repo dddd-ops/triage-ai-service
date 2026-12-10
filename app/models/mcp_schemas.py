@@ -1,10 +1,11 @@
+from typing import Any, Dict, Literal, Optional
+
 from pydantic import BaseModel
-from typing import Literal, Dict, Any, Optional
-from datetime import datetime
 
 
 class MCPConnection(BaseModel):
     """MCP接続設定"""
+
     id: str
     name: str
     endpoint: str
@@ -16,6 +17,7 @@ class MCPConnection(BaseModel):
 
 class MCPRequest(BaseModel):
     """MCPリクエスト定義"""
+
     method: Literal["GET", "POST", "PUT", "DELETE"]
     resource: str
     parameters: Optional[Dict[str, Any]] = None
@@ -25,6 +27,7 @@ class MCPRequest(BaseModel):
 
 class MCPResponse(BaseModel):
     """MCPレスポンス定義"""
+
     success: bool
     data: Optional[Any] = None
     error: Optional[Dict[str, Any]] = None

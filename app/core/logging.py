@@ -1,5 +1,6 @@
-from loguru import logger
 import sys
+
+from loguru import logger
 
 
 def _formatter(record) -> str:
@@ -20,8 +21,7 @@ def _formatter(record) -> str:
 
 def configure_logging(level: str = "info") -> None:
     logger.remove()
-    logger.add(sys.stdout, level=level.upper(), backtrace=False, diagnose=False,
-               format=_formatter)
+    logger.add(sys.stdout, level=level.upper(), backtrace=False, diagnose=False, format=_formatter)
 
 
 # import 時に既定設定を当てる。

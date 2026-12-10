@@ -3,23 +3,23 @@ Task Executor Agent - タスク実行AIエージェント
 OpenAI APIを使用して、チケット分析タスクを実行する
 """
 
-import time
 import json
-from typing import Dict, Any, Optional
+import time
 from datetime import datetime
+from typing import Any, Dict, Optional
+
 from loguru import logger
 
-from app.services.openai_service import OpenAIService
 from app.core.config import settings
-from app.models.agent_schemas import Task, TaskResult, AgentFeedback
-from app.models.context_schemas import EnrichedTicketContext
+from app.models.agent_schemas import AgentFeedback, Task, TaskResult
 from app.prompts.task_prompts import (
     ClassificationPromptTemplate,
+    ResponseGenerationPromptTemplate,
     SentimentPromptTemplate,
     UrgencyPromptTemplate,
-    ResponseGenerationPromptTemplate,
-    build_evidence
+    build_evidence,
 )
+from app.services.openai_service import OpenAIService
 
 
 class TaskExecutorAgent:
@@ -41,6 +41,7 @@ class TaskExecutorAgent:
         """Claude を呼ぶ係を返す。呼び先が anthropic なら Claude API 直結版、bedrock なら Bedrock 版"""
         if self._bedrock_service is None:
             from app.services.bedrock_service import BedrockService, ClaudeApiService
+
             if settings.CLASSIFICATION_PROVIDER == "anthropic":
                 self._bedrock_service = ClaudeApiService()
             else:
@@ -107,14 +108,10 @@ class TaskExecutorAgent:
                 tokens_used=self._tokens_used,
                 model_used=self._model_used,
                 timestamp=datetime.utcnow(),
-                metadata=metadata
+                metadata=metadata,
             )
 
-            self.logger.info(
-                "Task executor completed",
-                task_id=task_id,
-                execution_time_ms=execution_time_ms
-            )
+            self.logger.info("Task executor completed", task_id=task_id, execution_time_ms=execution_time_ms)
 
             return task_result
 
@@ -122,10 +119,7 @@ class TaskExecutorAgent:
             execution_time_ms = int((time.time() - start_time) * 1000)
 
             self.logger.error(
-                "Task executor failed",
-                task_id=task_id,
-                error=str(e),
-                execution_time_ms=execution_time_ms
+                "Task executor failed", task_id=task_id, error=str(e), execution_time_ms=execution_time_ms
             )
 
             return TaskResult(
@@ -133,7 +127,7 @@ class TaskExecutorAgent:
                 success=False,
                 error=str(e),
                 execution_time_ms=execution_time_ms,
-                timestamp=datetime.utcnow()
+                timestamp=datetime.utcnow(),
             )
 
     @staticmethod
@@ -170,9 +164,11 @@ Content: {task.ticket_content}
         if feedback and not feedback.passed:
             base_prompt += f"\n\nPrevious feedback:\n{feedback.feedback_message}\n"
             if feedback.specific_issues:
-                base_prompt += f"Issues to address:\n" + "\n".join(f"- {issue}" for issue in feedback.specific_issues)
+                base_prompt += "Issues to address:\n" + "\n".join(f"- {issue}" for issue in feedback.specific_issues)
             if feedback.suggested_improvements:
-                base_prompt += f"\nSuggested improvements:\n" + "\n".join(f"- {improvement}" for improvement in feedback.suggested_improvements)
+                base_prompt += "\nSuggested improvements:\n" + "\n".join(
+                    f"- {improvement}" for improvement in feedback.suggested_improvements
+                )
             base_prompt += "\n\nPlease improve your analysis based on the feedback above.\n"
 
         return base_prompt.strip()
@@ -203,7 +199,7 @@ Content: {task.ticket_content}
                 self._tokens_used = reply.total_tokens
 
             # LangChainを使用する場合
-            elif settings.USE_LANGCHAIN and hasattr(self.openai_service, 'langchain_service'):
+            elif settings.USE_LANGCHAIN and hasattr(self.openai_service, "langchain_service"):
                 # プロンプトテンプレートを作成
                 prompt_template = ClassificationPromptTemplate.create()
 
@@ -216,20 +212,22 @@ Content: {task.ticket_content}
                     input_variables={
                         "ticket_title": task.ticket_title,
                         "ticket_content": task.ticket_content,
-                        "context_info": context_info
+                        "context_info": context_info,
                     },
                     temperature=0.0,
-                    max_tokens=500
+                    max_tokens=500,
                 )
             else:
                 # 既存の方法（フォールバック）
                 from app.core.quality_config import CLASSIFICATION_EXAMPLES
 
                 # Few-shot examplesを構築
-                examples_text = "\n\n".join([
-                    f"Example {i+1}:\nInput: {ex['input']['title']} - {ex['input']['content']}\nOutput: {json.dumps(ex['output'], ensure_ascii=False)}"
-                    for i, ex in enumerate(CLASSIFICATION_EXAMPLES)
-                ])
+                examples_text = "\n\n".join(
+                    [
+                        f"Example {i + 1}:\nInput: {ex['input']['title']} - {ex['input']['content']}\nOutput: {json.dumps(ex['output'], ensure_ascii=False)}"
+                        for i, ex in enumerate(CLASSIFICATION_EXAMPLES)
+                    ]
+                )
 
                 system_prompt = """You are a support ticket classification expert. Classify support tickets into appropriate categories based on the ticket content."""
 
@@ -250,15 +248,10 @@ Return a JSON object with the following structure:
 }}
 """
 
-                messages = [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ]
+                messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}]
 
                 response = await self.openai_service.chat_completion_json(
-                    messages=messages,
-                    temperature=0.0,
-                    max_tokens=500
+                    messages=messages, temperature=0.0, max_tokens=500
                 )
 
             # バリデーション
@@ -272,7 +265,7 @@ Return a JSON object with the following structure:
                 self.logger.warning(
                     "Invalid category returned, using fallback",
                     category=response["category"],
-                    valid_categories=valid_categories
+                    valid_categories=valid_categories,
                 )
                 response["category"] = "other"
 
@@ -286,7 +279,7 @@ Return a JSON object with the following structure:
                 "category": response["category"],
                 "confidence": confidence,
                 "flags": response.get("flags", []),  # 属性フラグ（再現手順/開発者/クレーム）2026-09-01追加
-                "reasoning": response.get("reasoning", "No reasoning provided")
+                "reasoning": response.get("reasoning", "No reasoning provided"),
             }
 
         except Exception as e:
@@ -300,14 +293,14 @@ Return a JSON object with the following structure:
         self, task: Task, prompt: str, feedback: Optional[AgentFeedback] = None
     ) -> Dict[str, Any]:
         """感情分析タスク実行（LLM使用、LangChain対応）"""
-        from app.core.quality_config import SENTIMENT_LABEL_RANGES, QUALITY_THRESHOLDS
+        from app.core.quality_config import QUALITY_THRESHOLDS, SENTIMENT_LABEL_RANGES
 
         valid_labels = QUALITY_THRESHOLDS["sentiment"]["valid_labels"]
         feedback_text = self._feedback_text(feedback)
 
         try:
             # LangChainを使用する場合
-            if settings.USE_LANGCHAIN and hasattr(self.openai_service, 'langchain_service'):
+            if settings.USE_LANGCHAIN and hasattr(self.openai_service, "langchain_service"):
                 # プロンプトテンプレートを作成
                 prompt_template = SentimentPromptTemplate.create()
 
@@ -320,10 +313,10 @@ Return a JSON object with the following structure:
                     input_variables={
                         "ticket_title": task.ticket_title,
                         "ticket_content": task.ticket_content,
-                        "context_info": context_info
+                        "context_info": context_info,
                     },
                     temperature=0.0,
-                    max_tokens=500
+                    max_tokens=500,
                 )
             else:
                 # 既存の方法（フォールバック）
@@ -352,15 +345,10 @@ The label must match the score range:
 - very_positive: 0.6 to 1.0
 """
 
-                messages = [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ]
+                messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}]
 
                 response = await self.openai_service.chat_completion_json(
-                    messages=messages,
-                    temperature=0.0,
-                    max_tokens=500
+                    messages=messages, temperature=0.0, max_tokens=500
                 )
 
             # バリデーション
@@ -400,6 +388,7 @@ The label must match the score range:
             # 上書きがわざわざ精度を壊していた（LLMは言葉の判断が得意で数値の較正は苦手）。
             # 根拠：答え合わせ_第1回.html
             from app.core.quality_config import validate_sentiment_label_score
+
             if not validate_sentiment_label_score(label, overall_score):
                 lo, hi = SENTIMENT_LABEL_RANGES[label]
                 clamped = max(lo, min(hi, overall_score))
@@ -407,7 +396,7 @@ The label must match the score range:
                     "Label/score inconsistency; trusting label, clamping score",
                     label=label,
                     score=overall_score,
-                    clamped=clamped
+                    clamped=clamped,
                 )
                 overall_score = clamped
                 response["overall_score"] = overall_score
@@ -416,7 +405,7 @@ The label must match the score range:
                 "overall_score": overall_score,
                 "label": label,
                 "key_concerns": response.get("key_concerns", []),
-                "emotional_tone": response.get("emotional_tone", "")
+                "emotional_tone": response.get("emotional_tone", ""),
             }
 
         except Exception as e:
@@ -434,10 +423,8 @@ The label must match the score range:
         self, task: Task, prompt: str, feedback: Optional[AgentFeedback] = None
     ) -> Dict[str, Any]:
         """緊急度判定タスク実行（LLM使用、LangChain対応）"""
-        from app.core.quality_config import QUALITY_THRESHOLDS
 
-        valid_levels = QUALITY_THRESHOLDS["urgency"]["valid_levels"]
-        level_mapping = QUALITY_THRESHOLDS["urgency"]["level_score_mapping"]
+        # 2026-12-10 ruff F841: valid_levels / level_mapping は参照されていなかったため削除（判定は quality_config 側）
         feedback_text = self._feedback_text(feedback)
 
         # コンテキスト情報を取得（顧客ティアは後で使用）
@@ -449,7 +436,7 @@ The label must match the score range:
 
         try:
             # LangChainを使用する場合
-            if settings.USE_LANGCHAIN and hasattr(self.openai_service, 'langchain_service'):
+            if settings.USE_LANGCHAIN and hasattr(self.openai_service, "langchain_service"):
                 # プロンプトテンプレートを作成
                 prompt_template = UrgencyPromptTemplate.create()
 
@@ -462,10 +449,10 @@ The label must match the score range:
                     input_variables={
                         "ticket_title": task.ticket_title,
                         "ticket_content": task.ticket_content,
-                        "context_info": context_info
+                        "context_info": context_info,
                     },
                     temperature=0.0,
-                    max_tokens=500
+                    max_tokens=500,
                 )
             else:
                 # 既存の方法（フォールバック）
@@ -482,6 +469,7 @@ The label must match the score range:
 
                 # 抽出型プロンプト（LangChain経路と同じ内容。テンプレの二重波括弧を単数に戻して使う）
                 from app.prompts.task_prompts import UrgencyPromptTemplate as _UPT
+
                 _tmpl = _UPT.create()
                 system_prompt = _tmpl.messages[0].prompt.template.replace("{{", "{").replace("}}", "}")
                 user_prompt = f"""
@@ -492,23 +480,17 @@ Content: {task.ticket_content}
 {context_info}{feedback_text}
 """
 
-                messages = [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ]
+                messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}]
 
                 response = await self.openai_service.chat_completion_json(
-                    messages=messages,
-                    temperature=0.0,
-                    max_tokens=500
+                    messages=messages, temperature=0.0, max_tokens=500
                 )
 
             # 2026-09-01 設計変更：レベルはSLA表で機械的に決定する（緊急度SLA表.html）。
             # LLMの出力は「事実」のみ。旧実装のスコア↔レベル整合補正・ティア加点補正は
             # 二重計上と説明不能の温床だったため、この置き換えで全て廃止。
-            from app.core.quality_config import (
-                URGENCY_SLA_TABLE, URGENCY_LEVEL_ORDER, URGENCY_LEVEL_SCORES
-            )
+            from app.core.quality_config import URGENCY_LEVEL_ORDER, URGENCY_LEVEL_SCORES, URGENCY_SLA_TABLE
+
             impact = str(response.get("impact_level", "L1")).strip().upper()
             if impact not in URGENCY_SLA_TABLE:
                 self.logger.warning("Unknown impact_level; defaulting to L1", impact=impact)
@@ -538,7 +520,7 @@ Content: {task.ticket_content}
                 "score": URGENCY_LEVEL_SCORES[level],
                 "level": level,
                 "business_impact": response.get("reasoning", "影響を評価できませんでした"),
-                "factors": factors
+                "factors": factors,
             }
 
         except Exception as e:
@@ -581,7 +563,12 @@ Content: {task.ticket_content}
                     max_tokens=1500,
                 )
             else:
-                system_prompt = ResponseGenerationPromptTemplate.create().messages[0].prompt.template.replace("{{", "{").replace("}}", "}")
+                system_prompt = (
+                    ResponseGenerationPromptTemplate.create()
+                    .messages[0]
+                    .prompt.template.replace("{{", "{")
+                    .replace("}}", "}")
+                )
                 user_prompt = f"""以下のサポートチケットに対して、共感的で具体的な回答を生成してください。
 
 チケット:
@@ -591,8 +578,7 @@ Content: {task.ticket_content}
 {ResponseGenerationPromptTemplate.format_context(context)}{tone_text}{feedback_text}
 """
                 response = await self.openai_service.chat_completion_json(
-                    messages=[{"role": "system", "content": system_prompt},
-                              {"role": "user", "content": user_prompt}],
+                    messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
                     temperature=0.3,
                     max_tokens=1500,
                 )
@@ -611,8 +597,8 @@ Content: {task.ticket_content}
 
             return {
                 "response": response_text,
-                "tone": response.get("tone", "professional"),   # モデルの自己申告（参考値。評価には使わない）
-                "expected_tone": expected_tone,                  # 感情ラベルから決めた期待トーン（評価の基準）
+                "tone": response.get("tone", "professional"),  # モデルの自己申告（参考値。評価には使わない）
+                "expected_tone": expected_tone,  # 感情ラベルから決めた期待トーン（評価の基準）
                 "steps": response.get("steps", []),
                 "next_actions": response.get("next_actions", []),
                 "estimated_resolution_time": response.get("estimated_resolution_time", "不明"),
@@ -636,7 +622,7 @@ Content: {task.ticket_content}
 
     async def _execute_similar_tickets(self, task: Task, prompt: str) -> Dict[str, Any]:
         """類似チケット検索タスク実行"""
-        enhanced_prompt = f"""
+        _ = f"""
 {prompt}
 
 Find similar tickets. Return a JSON array with objects containing:
@@ -650,14 +636,16 @@ Find similar tickets. Return a JSON array with objects containing:
         similar_tickets = []
         if task.context and task.context.get("similar_tickets"):
             for ticket in task.context["similar_tickets"]:
-                similar_tickets.append({
-                    "id": ticket.get("id", 0),
-                    # 2026-09-06 修正: SimilarTicketInfo.id は既に "T07" 形式の文字列なので
-                    # 数値フォーマット（:06d）はせずそのまま使う（以前は int 前提で ValueError になっていた）
-                    "ticket_number": str(ticket.get("id", "")),
-                    "title": ticket.get("title", ""),
-                    "similarity_score": ticket.get("similarity_score", 0.0)
-                })
+                similar_tickets.append(
+                    {
+                        "id": ticket.get("id", 0),
+                        # 2026-09-06 修正: SimilarTicketInfo.id は既に "T07" 形式の文字列なので
+                        # 数値フォーマット（:06d）はせずそのまま使う（以前は int 前提で ValueError になっていた）
+                        "ticket_number": str(ticket.get("id", "")),
+                        "title": ticket.get("title", ""),
+                        "similarity_score": ticket.get("similarity_score", 0.0),
+                    }
+                )
 
         return {
             "similar_tickets": similar_tickets[:5]  # 最大5件
@@ -674,7 +662,7 @@ Find similar tickets. Return a JSON array with objects containing:
             ticket_id=task.ticket_id,
             ticket_title=task.ticket_title,
             ticket_content=task.ticket_content,
-            context=task.context
+            context=task.context,
         )
 
         sentiment_task = Task(
@@ -683,7 +671,7 @@ Find similar tickets. Return a JSON array with objects containing:
             ticket_id=task.ticket_id,
             ticket_title=task.ticket_title,
             ticket_content=task.ticket_content,
-            context=task.context
+            context=task.context,
         )
 
         urgency_task = Task(
@@ -692,20 +680,20 @@ Find similar tickets. Return a JSON array with objects containing:
             ticket_id=task.ticket_id,
             ticket_title=task.ticket_title,
             ticket_content=task.ticket_content,
-            context=task.context
+            context=task.context,
         )
 
         results = await asyncio.gather(
             self._execute_classification(classification_task, prompt),
             self._execute_sentiment(sentiment_task, prompt),
             self._execute_urgency(urgency_task, prompt),
-            return_exceptions=True
+            return_exceptions=True,
         )
 
         return {
             "classification": results[0] if not isinstance(results[0], Exception) else None,
             "sentiment": results[1] if not isinstance(results[1], Exception) else None,
-            "urgency": results[2] if not isinstance(results[2], Exception) else None
+            "urgency": results[2] if not isinstance(results[2], Exception) else None,
         }
 
     def _fallback_classification(self, task: Task) -> Dict[str, Any]:
@@ -716,7 +704,7 @@ Find similar tickets. Return a JSON array with objects containing:
         content_lower = (task.ticket_title + " " + task.ticket_content).lower()
 
         if any(keyword in content_lower for keyword in ["ログイン", "login", "認証", "パスワード", "password"]):
-            category = "tech_trouble"      # 動かない・原因不明は技術サポートで切り分ける（ルール1）
+            category = "tech_trouble"  # 動かない・原因不明は技術サポートで切り分ける（ルール1）
         elif any(keyword in content_lower for keyword in ["請求", "billing", "支払い", "payment", "invoice"]):
             category = "billing"
         elif any(keyword in content_lower for keyword in ["要望", "request", "追加", "add", "機能", "feature"]):

@@ -1,8 +1,9 @@
 import os
 from pathlib import Path
-from pydantic import BaseModel
 from typing import Optional
+
 from dotenv import load_dotenv
+from pydantic import BaseModel
 
 # .env の読み込み。
 # Settings クラスは定義された瞬間に os.getenv を評価するため、
@@ -57,22 +58,33 @@ class Settings(BaseModel):
     # （除去しないと "3  # コメント" のような値で int()/float() が例外になる）
     RETRIEVAL_TOP_K: int = int(os.getenv("RETRIEVAL_TOP_K", "3").strip().split("#")[0].strip() or "3")
     # 類似度の下限。根拠のない初期値。第2期-2の動作確認で実測して調整する
-    RETRIEVAL_MIN_SIMILARITY: float = float(os.getenv("RETRIEVAL_MIN_SIMILARITY", "0.40").strip().split("#")[0].strip() or "0.40")
+    RETRIEVAL_MIN_SIMILARITY: float = float(
+        os.getenv("RETRIEVAL_MIN_SIMILARITY", "0.40").strip().split("#")[0].strip() or "0.40"
+    )
 
     # 分類の呼び先（第2期-4・2026-09-14）。差し替えるのは「分類」だけで、
     # 緊急度・感情・回答案・品質評価は従来どおり OpenAI を使う。
     #   openai  = 従来（LangChain 経由の OpenAI）
     #   bedrock = Amazon Bedrock の Claude（app/services/bedrock_service.py）
     #   anthropic = Anthropic の Claude API 直結（同ファイルの ClaudeApiService。2026-11-21 追加）
-    CLASSIFICATION_PROVIDER: str = os.getenv("CLASSIFICATION_PROVIDER", "openai").strip().split("#")[0].strip().lower() or "openai"
+    CLASSIFICATION_PROVIDER: str = (
+        os.getenv("CLASSIFICATION_PROVIDER", "openai").strip().split("#")[0].strip().lower() or "openai"
+    )
     # Bedrock のモデルID（"anthropic." 接頭辞つき。README 10章に候補と料金）
-    BEDROCK_MODEL_ID: str = os.getenv("BEDROCK_MODEL_ID", "anthropic.claude-opus-5").strip().split("#")[0].strip() or "anthropic.claude-opus-5"
+    BEDROCK_MODEL_ID: str = (
+        os.getenv("BEDROCK_MODEL_ID", "anthropic.claude-opus-5").strip().split("#")[0].strip()
+        or "anthropic.claude-opus-5"
+    )
     # 接続先リージョン。東京（ap-northeast-1）を既定にする。AWS_REGION があればそちらを優先
-    BEDROCK_REGION: str = (os.getenv("BEDROCK_REGION") or os.getenv("AWS_REGION") or "ap-northeast-1").strip().split("#")[0].strip() or "ap-northeast-1"
+    BEDROCK_REGION: str = (os.getenv("BEDROCK_REGION") or os.getenv("AWS_REGION") or "ap-northeast-1").strip().split(
+        "#"
+    )[0].strip() or "ap-northeast-1"
     # 出力上限。分類の JSON は数百トークンだが、Claude 5 系は思考（thinking）分も出力に数えるため余裕を持たせる
     BEDROCK_MAX_TOKENS: int = int(os.getenv("BEDROCK_MAX_TOKENS", "2048").strip().split("#")[0].strip() or "2048")
     # Claude API 直結のモデルID（接頭辞なし）。API キーは環境変数 ANTHROPIC_API_KEY を SDK が直接読む
-    ANTHROPIC_MODEL_ID: str = os.getenv("ANTHROPIC_MODEL_ID", "claude-opus-5").strip().split("#")[0].strip() or "claude-opus-5"
+    ANTHROPIC_MODEL_ID: str = (
+        os.getenv("ANTHROPIC_MODEL_ID", "claude-opus-5").strip().split("#")[0].strip() or "claude-opus-5"
+    )
 
 
 settings = Settings()

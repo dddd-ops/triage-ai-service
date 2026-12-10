@@ -3,18 +3,19 @@ LangGraph Workflow - LangGraphによるワークフロー管理
 自律型AIエージェントシステムのワークフローをLangGraphで管理
 """
 
-from typing import Dict, Any, List, Optional, TypedDict
 from datetime import datetime
+from typing import Any, Dict, List, Optional, TypedDict
+
+from langgraph.graph import END, StateGraph
 from loguru import logger
 
-from langgraph.graph import StateGraph, END
-
-from app.models.agent_schemas import Task, TaskResult, QualityCriteria, Evaluation, AgentFeedback
+from app.models.agent_schemas import AgentFeedback, Evaluation, QualityCriteria, Task, TaskResult
 from app.models.context_schemas import EnrichedTicketContext
 
 
 class AgentWorkflowState(TypedDict):
     """エージェントワークフローの状態"""
+
     # 入力データ
     ticket_id: int
     ticket_title: str
@@ -56,12 +57,7 @@ class AgentWorkflowState(TypedDict):
 class LangGraphWorkflow:
     """LangGraphによるワークフロー管理"""
 
-    def __init__(
-        self,
-        task_executor,
-        quality_evaluator,
-        context_enrichment
-    ):
+    def __init__(self, task_executor, quality_evaluator, context_enrichment):
         self.task_executor = task_executor
         self.quality_evaluator = quality_evaluator
         self.context_enrichment = context_enrichment
@@ -94,11 +90,7 @@ class LangGraphWorkflow:
         workflow.add_conditional_edges(
             "check_quality",
             self._should_retry,
-            {
-                "retry": "generate_feedback",
-                "pass": "finalize_result",
-                "fail": "finalize_result"
-            }
+            {"retry": "generate_feedback", "pass": "finalize_result", "fail": "finalize_result"},
         )
 
         # フィードバック生成 → タスク実行（再試行）
@@ -109,13 +101,12 @@ class LangGraphWorkflow:
 
         return workflow.compile()
 
-
     async def _execute_task_node(self, state: AgentWorkflowState) -> AgentWorkflowState:
         """タスク実行ノード"""
         self.logger.info(
             "LangGraph: Executing task",
             analysis_type=state["current_analysis_type"],
-            retry_count=state.get("retry_count", 0)
+            retry_count=state.get("retry_count", 0),
         )
 
         try:
@@ -147,35 +138,36 @@ class LangGraphWorkflow:
                 ticket_content=state["ticket_content"],
                 context=context_dict,
                 ai_model=None,
-                temperature=0.0
+                temperature=0.0,
             )
 
             state["task"] = task
 
             # タスク実行
-            task_result = await self.task_executor.execute_task(
-                task,
-                state.get("last_feedback")
-            )
+            task_result = await self.task_executor.execute_task(task, state.get("last_feedback"))
 
             state["task_result"] = task_result
-            state["execution_logs"].append({
-                "node": "execute_task",
-                "status": "completed" if task_result.success else "failed",
-                "task_id": task.id,
-                "timestamp": datetime.utcnow().isoformat()
-            })
+            state["execution_logs"].append(
+                {
+                    "node": "execute_task",
+                    "status": "completed" if task_result.success else "failed",
+                    "task_id": task.id,
+                    "timestamp": datetime.utcnow().isoformat(),
+                }
+            )
 
         except Exception as e:
             self.logger.error("LangGraph: Task execution failed", error=str(e))
             state["status"] = "failed"
             state["error"] = f"Task execution failed: {str(e)}"
-            state["execution_logs"].append({
-                "node": "execute_task",
-                "status": "failed",
-                "error": str(e),
-                "timestamp": datetime.utcnow().isoformat()
-            })
+            state["execution_logs"].append(
+                {
+                    "node": "execute_task",
+                    "status": "failed",
+                    "error": str(e),
+                    "timestamp": datetime.utcnow().isoformat(),
+                }
+            )
 
         return state
 
@@ -193,17 +185,19 @@ class LangGraphWorkflow:
                 state["task_result"],
                 state.get("quality_criteria") or QualityCriteria(),
                 state["current_analysis_type"],
-                retry_count=state.get("retry_count", 0)
+                retry_count=state.get("retry_count", 0),
             )
 
             state["evaluation"] = evaluation
-            state["execution_logs"].append({
-                "node": "evaluate_quality",
-                "status": "completed",
-                "passed": evaluation.passed,
-                "verdict": evaluation.verdict,
-                "timestamp": datetime.utcnow().isoformat()
-            })
+            state["execution_logs"].append(
+                {
+                    "node": "evaluate_quality",
+                    "status": "completed",
+                    "passed": evaluation.passed,
+                    "verdict": evaluation.verdict,
+                    "timestamp": datetime.utcnow().isoformat(),
+                }
+            )
 
         except Exception as e:
             self.logger.error("LangGraph: Quality evaluation failed", error=str(e))
@@ -236,20 +230,20 @@ class LangGraphWorkflow:
 
         try:
             feedback = self.quality_evaluator.create_feedback(
-                state["task_result"],
-                state["evaluation"],
-                state["current_analysis_type"]
+                state["task_result"], state["evaluation"], state["current_analysis_type"]
             )
 
             state["last_feedback"] = feedback
             state["retry_count"] = state.get("retry_count", 0) + 1
 
-            state["execution_logs"].append({
-                "node": "generate_feedback",
-                "status": "completed",
-                "retry_count": state["retry_count"],
-                "timestamp": datetime.utcnow().isoformat()
-            })
+            state["execution_logs"].append(
+                {
+                    "node": "generate_feedback",
+                    "status": "completed",
+                    "retry_count": state["retry_count"],
+                    "timestamp": datetime.utcnow().isoformat(),
+                }
+            )
 
         except Exception as e:
             self.logger.error("LangGraph: Feedback generation failed", error=str(e))
@@ -272,23 +266,20 @@ class LangGraphWorkflow:
                 result_data = {
                     "success": False,
                     "error": state.get("error"),
-                    "retry_count": state.get("retry_count", 0)
+                    "retry_count": state.get("retry_count", 0),
                 }
             elif evaluation and evaluation.passed:
                 result_data = {
                     "success": True,
                     "result": task_result.result if task_result else None,
-                    "evaluation": {
-                        "passed": True,
-                        "score": evaluation.score
-                    },
+                    "evaluation": {"passed": True, "score": evaluation.score},
                     "quality": {
                         "verdict": evaluation.verdict,
                         "notes": [i.message for i in evaluation.critical_issues],
                         "hints": [i.message for i in evaluation.minor_issues],
                     },
                     "retry_count": state.get("retry_count", 0),
-                    "execution_time_ms": task_result.execution_time_ms if task_result else None
+                    "execution_time_ms": task_result.execution_time_ms if task_result else None,
                 }
             else:
                 # 品質評価が不合格（ok_with_notes）。再試行枠がなかった／修正不能だった場合はここに来る
@@ -299,7 +290,7 @@ class LangGraphWorkflow:
                         "passed": False,
                         "score": evaluation.score if evaluation else 0.0,
                         "issues": evaluation.issues if evaluation else [],
-                        "feedback": evaluation.feedback if evaluation else None
+                        "feedback": evaluation.feedback if evaluation else None,
                     },
                     "quality": {
                         "verdict": evaluation.verdict if evaluation else "ok_with_notes",
@@ -308,7 +299,7 @@ class LangGraphWorkflow:
                     },
                     "retry_count": state.get("retry_count", 0),
                     "execution_time_ms": task_result.execution_time_ms if task_result else None,
-                    "warning": "Quality criteria not fully met after max retries"
+                    "warning": "Quality criteria not fully met after max retries",
                 }
 
             # 結果を保存
@@ -322,11 +313,9 @@ class LangGraphWorkflow:
 
             state["status"] = "completed" if result_data.get("success") else "failed"
 
-            state["execution_logs"].append({
-                "node": "finalize_result",
-                "status": "completed",
-                "timestamp": datetime.utcnow().isoformat()
-            })
+            state["execution_logs"].append(
+                {"node": "finalize_result", "status": "completed", "timestamp": datetime.utcnow().isoformat()}
+            )
 
         except Exception as e:
             self.logger.error("LangGraph: Result finalization failed", error=str(e))
@@ -391,7 +380,11 @@ class LangGraphWorkflow:
             "retry_count": 0,
             "last_feedback": None,
             "analysis_results": dict(analysis_results) if analysis_results else None,
-            "enriched_context": enriched_context.model_dump() if enriched_context and hasattr(enriched_context, "model_dump") else (enriched_context.dict() if enriched_context and hasattr(enriched_context, "dict") else enriched_context),  # 既に収集されたコンテキストをdict形式で保存
+            "enriched_context": enriched_context.model_dump()
+            if enriched_context and hasattr(enriched_context, "model_dump")
+            else (
+                enriched_context.dict() if enriched_context and hasattr(enriched_context, "dict") else enriched_context
+            ),  # 既に収集されたコンテキストをdict形式で保存
             "task": None,
             "task_result": None,
             "evaluation": None,
@@ -400,7 +393,7 @@ class LangGraphWorkflow:
             "error": None,
             "execution_logs": [],
             "start_time": start_time,
-            "total_execution_time_ms": None
+            "total_execution_time_ms": None,
         }
 
         try:
@@ -416,8 +409,8 @@ class LangGraphWorkflow:
                     "total_execution_time_ms": final_state.get("total_execution_time_ms"),
                     "retry_count": final_state.get("retry_count", 0),
                     "execution_logs": final_state.get("execution_logs", []),
-                    "timestamp": datetime.utcnow().isoformat()
-                }
+                    "timestamp": datetime.utcnow().isoformat(),
+                },
             }
 
         except Exception as e:
@@ -429,6 +422,6 @@ class LangGraphWorkflow:
                 "error": str(e),
                 "metadata": {
                     "total_execution_time_ms": int((time.time() - start_time) * 1000),
-                    "timestamp": datetime.utcnow().isoformat()
-                }
+                    "timestamp": datetime.utcnow().isoformat(),
+                },
             }

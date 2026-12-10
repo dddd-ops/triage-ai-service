@@ -10,3 +10,10 @@ pre-commit==4.6.2
 # 衛生チェックの部品（.pre-commit-config.yaml から python -m で呼ぶ。
 # 取り寄せ版の起動用 exe が Windows のアプリケーション制御に止められるため、.venv に入れて使う）
 pre-commit-hooks==5.0.0
+
+# lint と整形（コミット前と CI。規則は pyproject.toml）
+ruff==0.17.6
+
+# セキュリティ検査（CI で実行。手元でも同じコマンドで確認できる。基準は docs/SECURITY_POLICY.md）
+pip-audit==2.10.1
+bandit==1.9.4

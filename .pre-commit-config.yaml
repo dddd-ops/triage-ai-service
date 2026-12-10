@@ -57,6 +57,20 @@ repos:
         language: system
         types: [text]
 
+      # --- lint と整形（ruff。2026-12-10 第3期-0 で追加。規則は pyproject.toml）---
+      # check は自動修正つき（修正されたらコミットが止まるので、差分を確認して再度 add する）。
+      - id: ruff-check
+        name: "ruff check（lint）"
+        entry: '".venv\Scripts\python.exe" -m ruff check --fix'
+        language: system
+        types: [python]
+
+      - id: ruff-format
+        name: "ruff format（整形）"
+        entry: '".venv\Scripts\python.exe" -m ruff format'
+        language: system
+        types: [python]
+
       # --- この案件固有のチェック（手元で完結）---
       # .env（APIキー入り）の混入を止める。.gitignore を強制解除された場合の二重の網。
       - id: block-env-files

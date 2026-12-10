@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+
 from app.core.config import settings
 from app.core.logging import configure_logging, logger
 from app.routers.analysis import router as analysis_router
@@ -18,10 +19,10 @@ def create_app() -> FastAPI:
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(_, exc: Exception):
         logger.exception("Unhandled exception", exc_info=exc)
-        return JSONResponse(status_code=500, content={
-            "success": False,
-            "error": {"code": "INTERNAL_ERROR", "message": "Unexpected server error"}
-        })
+        return JSONResponse(
+            status_code=500,
+            content={"success": False, "error": {"code": "INTERNAL_ERROR", "message": "Unexpected server error"}},
+        )
 
     return app
 

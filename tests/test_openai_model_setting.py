@@ -1,6 +1,7 @@
 """OpenAI のモデル名が .env の OPENAI_MODEL（settings.OPENAI_MODEL）から取られることの単体テスト（No.71）。
 2026-09-14 まで LangChain 経路は quality_config の固定値 gpt-3.5-turbo を使っており、.env の指定が効いていなかった。
 実際の API は呼ばない。"""
+
 import asyncio
 from types import SimpleNamespace
 
@@ -48,7 +49,9 @@ def test_直接呼び出し経路もsettingsのOPENAI_MODELを使う(monkeypatch
 def test_OPENAI_MODELが未指定なら既定は廃止されていないgpt4ominiになる(monkeypatch):
     # gpt-3.5-turbo は 2026-11 に OpenAI 側で廃止（404）。.env に OPENAI_MODEL が無い環境でも動くように既定値を変える（No.76）
     import importlib
+
     import app.core.config as config_module
+
     original = config_module.settings
     monkeypatch.delenv("OPENAI_MODEL", raising=False)
     monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: False)  # .env を読まずに既定値だけを見る

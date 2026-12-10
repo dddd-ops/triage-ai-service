@@ -5,6 +5,7 @@ LLM を使わない純粋ロジック。根拠：簡易RAG_仕様.md 6.4 節。
 なぜ必要か：ナレッジが無い状態で回答案を生成すると、架空の電話番号が出た
 （実行ログ 20260905_044326.md、バックログ No.59）。担当者が編集する前提でも見逃すと事故になる。
 """
+
 import re
 
 # 全角数字・全角ハイフン類を半角に寄せる（比較は正規化後の文字列で行う）
@@ -54,27 +55,27 @@ def extract_specifics(text: str) -> list[tuple[str, str]]:
     masked = list(t)
 
     for m in _URL.finditer(t):
-        found.append((m.start(), "url", text[m.start():m.end()]))
+        found.append((m.start(), "url", text[m.start() : m.end()]))
         for i in range(m.start(), m.end()):
             masked[i] = " "
     t_after_url = "".join(masked)
 
     for m in _DATE_FULL.finditer(t_after_url):
-        found.append((m.start(), "date", text[m.start():m.end()]))
+        found.append((m.start(), "date", text[m.start() : m.end()]))
         for i in range(m.start(), m.end()):
             masked[i] = " "
     t_after_full_date = "".join(masked)
 
     for m in _DATE_MD.finditer(t_after_full_date):
-        found.append((m.start(), "date", text[m.start():m.end()]))
+        found.append((m.start(), "date", text[m.start() : m.end()]))
         for i in range(m.start(), m.end()):
             masked[i] = " "
     t3 = "".join(masked)
 
     for m in _PHONE.finditer(t3):
-        found.append((m.start(), "phone", text[m.start():m.end()]))
+        found.append((m.start(), "phone", text[m.start() : m.end()]))
     for m in _MONEY.finditer(t3):
-        found.append((m.start(), "money", text[m.start():m.end()]))
+        found.append((m.start(), "money", text[m.start() : m.end()]))
 
     found.sort(key=lambda f: f[0])
     return [(kind, raw) for _, kind, raw in found]
@@ -92,7 +93,7 @@ def _key(kind: str, raw: str) -> str:
     if kind == "date":
         m = _DATE_FULL.search(n) or _DATE_MD.search(n)
         groups = m.groups()
-        month, day = groups[-2], groups[-1]   # 年は比較に使わない（「9月20日」と「2026年9月20日」を同一視）
+        month, day = groups[-2], groups[-1]  # 年は比較に使わない（「9月20日」と「2026年9月20日」を同一視）
         return f"date:{int(month)}-{int(day)}"
     return f"{kind}:{n}"
 

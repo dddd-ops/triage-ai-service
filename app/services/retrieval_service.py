@@ -7,6 +7,7 @@
 数値ライブラリは使わない（R6）。文書は50件程度で線形走査で足りる。
 埋め込み API が失敗しても例外を上げず空を返す（回答案生成は根拠なしで続行し、根拠照合のガードが働く）。
 """
+
 import hashlib
 import json
 from pathlib import Path
@@ -27,7 +28,7 @@ def _doc_text(doc: dict) -> str:
 
 
 def _hash(text: str) -> str:
-    return hashlib.sha1(text.encode("utf-8")).hexdigest()
+    return hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 class RetrievalService:
@@ -43,7 +44,7 @@ class RetrievalService:
         self._embed_fn = embed_fn or self._openai_embed
         self.tickets: list[dict] = json.loads((self.data_dir / "past_tickets.json").read_text(encoding="utf-8"))
         self.articles: list[dict] = json.loads((self.data_dir / "knowledge_articles.json").read_text(encoding="utf-8"))
-        self._vectors: dict[str, list[float]] = {}   # id -> ベクトル
+        self._vectors: dict[str, list[float]] = {}  # id -> ベクトル
         self._index_ready = False
         # 2026-09-06 修正(I2b): 問合せ文の埋め込みをインスタンス内で1件だけ記憶する。
         # search() は tickets/articles の2回 _search を呼ぶが、同じ問合せ文を2回埋め込むのは無駄なため。
@@ -53,6 +54,7 @@ class RetrievalService:
     def _openai_embed(self, texts: list[str]) -> list[list[float]]:
         """OpenAI 埋め込み API。まとめて1回で呼ぶ"""
         from openai import OpenAI
+
         client = OpenAI(api_key=settings.OPENAI_API_KEY)
         res = client.embeddings.create(model=self.model, input=texts)
         return [d.embedding for d in res.data]
@@ -71,7 +73,7 @@ class RetrievalService:
                 logger.warning("埋め込みキャッシュが壊れているため作り直します", path=str(self.cache_path))
 
         docs = self.tickets + self.articles
-        todo: list[tuple[str, str, str]] = []   # (id, hash, text)
+        todo: list[tuple[str, str, str]] = []  # (id, hash, text)
         for d in docs:
             text = _doc_text(d)
             h = _hash(text)
@@ -84,7 +86,7 @@ class RetrievalService:
         if todo:
             logger.info("埋め込みを計算します", count=len(todo), model=self.model)
             vectors = self._embed_fn([t for _, _, t in todo])
-            for (doc_id, h, _), vec in zip(todo, vectors):
+            for (doc_id, h, _), vec in zip(todo, vectors, strict=False):
                 self._vectors[doc_id] = vec
                 cache["items"][doc_id] = {"hash": h, "vector": vec}
             self.cache_path.parent.mkdir(parents=True, exist_ok=True)

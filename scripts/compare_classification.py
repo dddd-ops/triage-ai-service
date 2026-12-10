@@ -23,13 +23,14 @@ r"""分類の精度比較スクリプト：正解セット30件を OpenAI／Bedr
   入力トークンを数え、出力は返ってきた JSON の長さから見積もる（「推定」と表示）。
   単価は下の PRICE_USD_PER_MTOK（2026-09-14 時点の公表値。変わったらここを直す）。
 """
+
 import argparse
 import asyncio
 import json
 import os
 import sys
 import time
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -73,6 +74,7 @@ def _openai_token_counter(model: str):
     """tiktoken で数える関数を返す。モデル名が未知なら近い符号化に倒す"""
     try:
         import tiktoken
+
         try:
             enc = tiktoken.encoding_for_model(model)
         except KeyError:
@@ -83,26 +85,31 @@ def _openai_token_counter(model: str):
 
 
 async def run(provider: str, model: str | None, limit: int | None, label: str | None) -> Path:
-    from app.core.logging import configure_logging
     from app.core.config import settings
+    from app.core.logging import configure_logging
 
     configure_logging("ERROR")
     settings.CLASSIFICATION_PROVIDER = provider
     if provider == "openai" and model:
-        settings.OPENAI_MODEL = model      # LangChainService は LLM 生成時にこの値を読む（No.71 で .env と同じ出どころに統一）
+        settings.OPENAI_MODEL = (
+            model  # LangChainService は LLM 生成時にこの値を読む（No.71 で .env と同じ出どころに統一）
+        )
     if provider == "bedrock" and model:
         settings.BEDROCK_MODEL_ID = model
     if provider == "anthropic" and model:
         settings.ANTHROPIC_MODEL_ID = model
-    used_model = {"openai": settings.OPENAI_MODEL, "bedrock": settings.BEDROCK_MODEL_ID,
-                  "anthropic": settings.ANTHROPIC_MODEL_ID}[provider]
+    used_model = {
+        "openai": settings.OPENAI_MODEL,
+        "bedrock": settings.BEDROCK_MODEL_ID,
+        "anthropic": settings.ANTHROPIC_MODEL_ID,
+    }[provider]
     if provider == "anthropic" and not os.getenv("ANTHROPIC_API_KEY"):
         sys.exit("ANTHROPIC_API_KEY が未設定です。.env に ANTHROPIC_API_KEY=（発行したキー）の1行を足してください")
 
-    from app.services.openai_service import OpenAIService
     from app.agents.task_executor_agent import TaskExecutorAgent
     from app.models.agent_schemas import Task
     from app.services.bedrock_service import build_classification_messages
+    from app.services.openai_service import OpenAIService
 
     executor = TaskExecutorAgent(OpenAIService())
     count_tokens = _openai_token_counter(used_model) if provider == "openai" else None
@@ -116,8 +123,14 @@ async def run(provider: str, model: str | None, limit: int | None, label: str | 
 
     cases = []
     for i, g in enumerate(gold, start=1):
-        task = Task(id=f"cmp-{g['id']}", type="classification", ticket_id=i,
-                    ticket_title=g["title"], ticket_content=g["content"], context=None)
+        task = Task(
+            id=f"cmp-{g['id']}",
+            type="classification",
+            ticket_id=i,
+            ticket_title=g["title"],
+            ticket_content=g["content"],
+            context=None,
+        )
         t0 = time.time()
         res = await executor.execute_task(task)
         sec = round(time.time() - t0, 1)
@@ -141,19 +154,29 @@ async def run(provider: str, model: str | None, limit: int | None, label: str | 
             tokens_out = count_tokens(json.dumps(out, ensure_ascii=False))
             tok_kind = "推定"
         case = {
-            "id": g["id"], "title": g["title"], "gold": g["gold"],
-            "predicted": predicted, "match": (predicted == g["gold"]) and not fell_back,
-            "confidence": out.get("confidence"), "flags": out.get("flags") or [],
-            "reasoning": reasoning, "fallback": fell_back,
+            "id": g["id"],
+            "title": g["title"],
+            "gold": g["gold"],
+            "predicted": predicted,
+            "match": (predicted == g["gold"]) and not fell_back,
+            "confidence": out.get("confidence"),
+            "flags": out.get("flags") or [],
+            "reasoning": reasoning,
+            "fallback": fell_back,
             "error": res.error or getattr(executor, "last_classification_error", None),
-            "seconds": sec, "tokens_in": tokens_in, "tokens_out": tokens_out, "tokens_kind": tok_kind,
+            "seconds": sec,
+            "tokens_in": tokens_in,
+            "tokens_out": tokens_out,
+            "tokens_kind": tok_kind,
             "model_used": res.model_used,
         }
         cases.append(case)
         mark = "○" if case["match"] else ("！フォールバック" if fell_back else "×")
         if fell_back and case["error"]:
             mark += f"（{case['error'][:120]}）"
-        print(f"[{i:2d}/{len(gold)}] {g['id']} {g['title'][:22]:<22} 正解={g['gold']:<17} 判定={str(predicted):<17} {mark}  {sec}s")
+        print(
+            f"[{i:2d}/{len(gold)}] {g['id']} {g['title'][:22]:<22} 正解={g['gold']:<17} 判定={str(predicted):<17} {mark}  {sec}s"
+        )
 
     n = len(cases)
     matched = sum(c["match"] for c in cases)
@@ -163,11 +186,18 @@ async def run(provider: str, model: str | None, limit: int | None, label: str | 
     price = PRICE_USD_PER_MTOK.get(used_model)
     cost_usd = round((tin * price[0] + tout * price[1]) / 1_000_000, 4) if price else None
     summary = {
-        "provider": provider, "model": used_model, "n": n, "matched": matched,
-        "accuracy": round(matched / n, 3) if n else None, "fallbacks": fallbacks,
+        "provider": provider,
+        "model": used_model,
+        "n": n,
+        "matched": matched,
+        "accuracy": round(matched / n, 3) if n else None,
+        "fallbacks": fallbacks,
         "avg_seconds": round(sum(c["seconds"] for c in cases) / n, 1) if n else None,
-        "tokens_in": tin, "tokens_out": tout, "tokens_kind": cases[0]["tokens_kind"] if cases else None,
-        "cost_usd": cost_usd, "cost_jpy": round(cost_usd * JPY_PER_USD, 1) if cost_usd is not None else None,
+        "tokens_in": tin,
+        "tokens_out": tout,
+        "tokens_kind": cases[0]["tokens_kind"] if cases else None,
+        "cost_usd": cost_usd,
+        "cost_jpy": round(cost_usd * JPY_PER_USD, 1) if cost_usd is not None else None,
         "price_usd_per_mtok": price,
         "region": settings.BEDROCK_REGION if provider == "bedrock" else None,
         "started": datetime.now().isoformat(timespec="seconds"),
@@ -176,11 +206,18 @@ async def run(provider: str, model: str | None, limit: int | None, label: str | 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     label = label or f"{provider}_{used_model.replace('anthropic.', '').replace('.', '-')}"
     out_path = LOG_DIR / f"分類比較_{label}_{stamp}.json"
-    out_path.write_text(json.dumps({"summary": summary, "cases": cases}, ensure_ascii=False, indent=2), encoding="utf-8")
+    out_path.write_text(
+        json.dumps({"summary": summary, "cases": cases}, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     print("-" * 72)
-    print(f"一致 {matched}/{n}（{summary['accuracy']:.0%}） フォールバック {fallbacks}件  平均 {summary['avg_seconds']}秒/件")
-    print(f"トークン 入力{tin} 出力{tout}（{summary['tokens_kind']}） 費用 ${cost_usd} ≈ {summary['cost_jpy']}円" if cost_usd is not None
-          else f"トークン 入力{tin} 出力{tout}（単価未登録のため費用は未計算）")
+    print(
+        f"一致 {matched}/{n}（{summary['accuracy']:.0%}） フォールバック {fallbacks}件  平均 {summary['avg_seconds']}秒/件"
+    )
+    print(
+        f"トークン 入力{tin} 出力{tout}（{summary['tokens_kind']}） 費用 ${cost_usd} ≈ {summary['cost_jpy']}円"
+        if cost_usd is not None
+        else f"トークン 入力{tin} 出力{tout}（単価未登録のため費用は未計算）"
+    )
     print(f"保存: {out_path}")
     return out_path
 
@@ -206,23 +243,37 @@ def write_report(paths: list[str]) -> Path:
     lines = []
     lines.append("# 答え合わせ 第3回：分類の呼び先を OpenAI と Bedrock（Claude）で比べる")
     lines.append("")
-    lines.append(f"作成：{datetime.now().strftime('%Y-%m-%d %H:%M')}（`scripts/compare_classification.py --report` が生成。手で直さず再生成する）")
+    lines.append(
+        f"作成：{datetime.now().strftime('%Y-%m-%d %H:%M')}（`scripts/compare_classification.py --report` が生成。手で直さず再生成する）"
+    )
     lines.append("")
-    lines.append("対象：正解セット30件（初回10件＋拡張20件・裁定後の分類）。測るのは分類カテゴリの一致率だけ。緊急度・感情・回答案は差し替え対象外。")
-    lines.append("プロンプトはどの呼び先も `app/prompts/task_prompts.py` の ClassificationPromptTemplate と同文（Claude 側は末尾に「JSON だけ返す」の1行を追加）。")
-    lines.append("「Claude API」は Anthropic の API 直結。Bedrock の新しい窓口と同じ呼び出し形式で、違いは認証（API キー）とモデルIDの接頭辞だけ。")
+    lines.append(
+        "対象：正解セット30件（初回10件＋拡張20件・裁定後の分類）。測るのは分類カテゴリの一致率だけ。緊急度・感情・回答案は差し替え対象外。"
+    )
+    lines.append(
+        "プロンプトはどの呼び先も `app/prompts/task_prompts.py` の ClassificationPromptTemplate と同文（Claude 側は末尾に「JSON だけ返す」の1行を追加）。"
+    )
+    lines.append(
+        "「Claude API」は Anthropic の API 直結。Bedrock の新しい窓口と同じ呼び出し形式で、違いは認証（API キー）とモデルIDの接頭辞だけ。"
+    )
     lines.append("")
     lines.append("## 1. まとめ")
     lines.append("")
-    lines.append("| 呼び先：モデル | 一致 | 一致率 | フォールバック | 平均秒/件 | 入力トークン | 出力トークン | 30件の費用 | 備考 |")
+    lines.append(
+        "| 呼び先：モデル | 一致 | 一致率 | フォールバック | 平均秒/件 | 入力トークン | 出力トークン | 30件の費用 | 備考 |"
+    )
     lines.append("|---|---|---|---|---|---|---|---|---|")
     for r in runs:
         s = r["summary"]
         cost = f"${s['cost_usd']}（≈{s['cost_jpy']}円）" if s.get("cost_usd") is not None else "未計算"
         note = f"トークンは{s['tokens_kind']}" + (f"・{s['region']}" if s.get("region") else "")
-        lines.append(f"| {_run_label(r)} | {s['matched']}/{s['n']} | {s['accuracy']:.0%} | {s['fallbacks']} | {s['avg_seconds']} | {s['tokens_in']} | {s['tokens_out']} | {cost} | {note} |")
+        lines.append(
+            f"| {_run_label(r)} | {s['matched']}/{s['n']} | {s['accuracy']:.0%} | {s['fallbacks']} | {s['avg_seconds']} | {s['tokens_in']} | {s['tokens_out']} | {cost} | {note} |"
+        )
     if not any(r["summary"]["provider"] == "bedrock" for r in runs):
-        lines.append("| Bedrock：（未実行） | — | — | — | — | — | — | — | AWS アカウントの上限が0のため呼べない（2026-11 時点・サポートに申請して不可の回答）。上限が開いたら `--provider bedrock` で埋める |")
+        lines.append(
+            "| Bedrock：（未実行） | — | — | — | — | — | — | — | AWS アカウントの上限が0のため呼べない（2026-11 時点・サポートに申請して不可の回答）。上限が開いたら `--provider bedrock` で埋める |"
+        )
     lines.append("")
     lines.append("## 2. カテゴリ別の一致率")
     lines.append("")
@@ -270,14 +321,22 @@ def write_report(paths: list[str]) -> Path:
             lines.append("|---|---|---|---|---|---|---|")
             for c in misses:
                 reason = (c["reasoning"] or c.get("error") or "").replace("|", "／").replace("\n", " ")
-                lines.append(f"| {c['id']} | {c['title']} | {c['gold']} | {c['predicted']} | {c['confidence']} | {', '.join(c['flags']) or 'なし'} | {reason} |")
+                lines.append(
+                    f"| {c['id']} | {c['title']} | {c['gold']} | {c['predicted']} | {c['confidence']} | {', '.join(c['flags']) or 'なし'} | {reason} |"
+                )
         lines.append("")
     lines.append("## 5. 読み方の注意")
     lines.append("")
     lines.append("- 一致率は30件での値。1件の差が約3ポイントに相当するため、数ポイントの差は「同程度」と読む。")
-    lines.append("- OpenAI 側は temperature 0.0 で固定。Claude 5 系（Opus 5・Sonnet 5）は temperature を受け付けないため、同じ入力でも判定が揺れ得る。差が気になる項目は2回流して確かめる。")
-    lines.append("- OpenAI 側は JSON モード（形式の強制）、Claude 側（Bedrock／Claude API）は指示文と本文からの取り出し。取り出しに失敗すればフォールバック（ルールベース）に落ちて「！」で表示される。")
-    lines.append("- 費用は単価表 `PRICE_USD_PER_MTOK`（スクリプト冒頭）に基づく。OpenAI のトークンは tiktoken の推定、Claude 側は応答の usage の実測（思考分のトークンも出力に含む）。")
+    lines.append(
+        "- OpenAI 側は temperature 0.0 で固定。Claude 5 系（Opus 5・Sonnet 5）は temperature を受け付けないため、同じ入力でも判定が揺れ得る。差が気になる項目は2回流して確かめる。"
+    )
+    lines.append(
+        "- OpenAI 側は JSON モード（形式の強制）、Claude 側（Bedrock／Claude API）は指示文と本文からの取り出し。取り出しに失敗すればフォールバック（ルールベース）に落ちて「！」で表示される。"
+    )
+    lines.append(
+        "- 費用は単価表 `PRICE_USD_PER_MTOK`（スクリプト冒頭）に基づく。OpenAI のトークンは tiktoken の推定、Claude 側は応答の usage の実測（思考分のトークンも出力に含む）。"
+    )
     lines.append("")
     lines.append("根拠ファイル：" + "、".join(f"`04_動作確認/実行ログ/{r['_path']}`" for r in runs))
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -289,7 +348,9 @@ def write_report(paths: list[str]) -> Path:
 def main():
     p = argparse.ArgumentParser(description="分類の精度比較（OpenAI／Bedrock）")
     p.add_argument("--provider", choices=["openai", "bedrock", "anthropic"], help="測る呼び先")
-    p.add_argument("--model", help="Bedrock／Claude API のモデルID（既定は .env の BEDROCK_MODEL_ID／ANTHROPIC_MODEL_ID）")
+    p.add_argument(
+        "--model", help="Bedrock／Claude API のモデルID（既定は .env の BEDROCK_MODEL_ID／ANTHROPIC_MODEL_ID）"
+    )
     p.add_argument("--openai-model", help="OpenAI のモデル名を一時的に上書き（例: gpt-4o-mini）")
     p.add_argument("--limit", type=int, help="先頭N件だけ流す（設定確認用）")
     p.add_argument("--label", help="保存ファイル名のラベル（既定は 呼び先_モデル）")

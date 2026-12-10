@@ -1,5 +1,6 @@
 """根拠のない具体情報（電話番号・URL・金額・絶対日付）の検知テスト（API 不要）。
 拾うべき例と、拾ってはいけない例の両方を置く。"""
+
 from app.core.grounding import extract_specifics, find_ungrounded_specifics
 
 KB = (

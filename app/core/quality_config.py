@@ -2,8 +2,7 @@
 品質評価基準と閾値の設定
 """
 
-from typing import Dict, Any, Tuple
-
+from typing import Any, Dict, Tuple
 
 # 品質評価の閾値設定
 QUALITY_THRESHOLDS: Dict[str, Dict[str, Any]] = {
@@ -13,40 +12,29 @@ QUALITY_THRESHOLDS: Dict[str, Dict[str, Any]] = {
         # 2026-09-01 再設計：軸を「どのチームに回すか」に統一（カテゴリ再設計案.html）
         # technical_issue + bug_report は tech_trouble に統合（再現手順はフラグに降格）
         "valid_categories": [
-            "tech_trouble",         # 技術トラブル（動かない・エラー・障害）→ 技術サポート
-            "billing",              # 請求・支払い（金額・明細・返金）→ 請求担当
-            "account_procedure",    # アカウント手続き（解約・2FA・契約変更）→ アカウント管理
-            "how_to",               # 使い方の質問（操作・仕様・ドキュメント）→ 一次サポート
-            "feedback",             # 要望（機能要望・改善提案）→ プロダクト
-            "other"                 # その他（営業・提携など）
+            "tech_trouble",  # 技術トラブル（動かない・エラー・障害）→ 技術サポート
+            "billing",  # 請求・支払い（金額・明細・返金）→ 請求担当
+            "account_procedure",  # アカウント手続き（解約・2FA・契約変更）→ アカウント管理
+            "how_to",  # 使い方の質問（操作・仕様・ドキュメント）→ 一次サポート
+            "feedback",  # 要望（機能要望・改善提案）→ プロダクト
+            "other",  # その他（営業・提携など）
         ],
         "valid_flags": [
-            "reproduction_steps",   # 再現手順あり
-            "api_integration",      # API・システム連携の問合せ（問い合わせ主が開発者）
-                                    # 旧名 developer は「開発チームが直す案件」とも読めて誤用された（2026-09-01裁定で改名）
-            "complaint"             # 強い不満・エスカレーション
-        ]
+            "reproduction_steps",  # 再現手順あり
+            "api_integration",  # API・システム連携の問合せ（問い合わせ主が開発者）
+            # 旧名 developer は「開発チームが直す案件」とも読めて誤用された（2026-09-01裁定で改名）
+            "complaint",  # 強い不満・エスカレーション
+        ],
     },
     "sentiment": {
         "min_score_range": (-1.0, 1.0),
         "label_consistency_check": True,
-        "valid_labels": [
-            "very_negative",
-            "negative",
-            "neutral",
-            "positive",
-            "very_positive"
-        ]
+        "valid_labels": ["very_negative", "negative", "neutral", "positive", "very_positive"],
     },
     "urgency": {
         "min_score_range": (0.0, 1.0),
         "valid_levels": ["low", "medium", "high", "critical"],
-        "level_score_mapping": {
-            "low": (0.0, 0.3),
-            "medium": (0.3, 0.6),
-            "high": (0.6, 0.8),
-            "critical": (0.8, 1.0)
-        }
+        "level_score_mapping": {"low": (0.0, 0.3), "medium": (0.3, 0.6), "high": (0.6, 0.8), "critical": (0.8, 1.0)},
     },
     "response_generation": {
         "min_length": 100,
@@ -58,12 +46,9 @@ QUALITY_THRESHOLDS: Dict[str, Dict[str, Any]] = {
         "tone_check": True,
         "require_empathy": True,
         "min_helpfulness_score": 0.7,
-        "min_confidence": 0.7  # モデル自信度の下限。有用性(min_helpfulness_score)とは別指標
+        "min_confidence": 0.7,  # モデル自信度の下限。有用性(min_helpfulness_score)とは別指標
     },
-    "similar_tickets": {
-        "min_similarity_score": 0.5,
-        "max_results": 5
-    }
+    "similar_tickets": {"min_similarity_score": 0.5, "max_results": 5},
 }
 
 
@@ -78,7 +63,7 @@ OPENAI_CONFIG: Dict[str, Any] = {
     "max_tokens": 2000,
     "json_mode": True,  # JSON構造化出力
     "timeout": 30.0,
-    "max_retries": 3
+    "max_retries": 3,
 }
 
 
@@ -89,75 +74,70 @@ CLASSIFICATION_EXAMPLES = [
     {
         "input": {
             "title": "画面が固まって操作できない",
-            "content": "データ一覧を開くと画面が固まり、何もクリックできなくなります。原因は分かりません。"
+            "content": "データ一覧を開くと画面が固まり、何もクリックできなくなります。原因は分かりません。",
         },
         "output": {
             "category": "tech_trouble",
             "confidence": 0.95,
             "flags": [],
-            "reasoning": "動作しない問題で原因不明のため、技術サポートで切り分ける（ルール1）"
-        }
+            "reasoning": "動作しない問題で原因不明のため、技術サポートで切り分ける（ルール1）",
+        },
     },
     {
         "input": {
             "title": "請求への不服と接続の不調",
-            "content": "先月分の請求金額に納得できません。差額の返金を求めます。ここ数日はログインも不安定です。"
+            "content": "先月分の請求金額に納得できません。差額の返金を求めます。ここ数日はログインも不安定です。",
         },
         "output": {
             "category": "billing",
             "confidence": 0.9,
             "flags": ["complaint"],
-            "reasoning": "返金要求（不服の表明）が最も強い訴えのため billing を主分類にする（ルール2）"
-        }
+            "reasoning": "返金要求（不服の表明）が最も強い訴えのため billing を主分類にする（ルール2）",
+        },
     },
     {
         "input": {
             "title": "レポートの共有方法",
-            "content": "作成したレポートをチームに共有したいのですが、共有ボタンが見当たりません。"
+            "content": "作成したレポートをチームに共有したいのですが、共有ボタンが見当たりません。",
         },
         "output": {
             "category": "how_to",
             "confidence": 0.85,
             "flags": [],
-            "reasoning": "既存機能の使い方が分からない状態。機能が見つからない＝機能要望ではない（ルール3）"
-        }
+            "reasoning": "既存機能の使い方が分からない状態。機能が見つからない＝機能要望ではない（ルール3）",
+        },
     },
     {
         "input": {
             "title": "登録メールアドレスの変更",
-            "content": "会社のドメイン変更に伴い、登録メールアドレスを変更したいです。手順を教えてください。"
+            "content": "会社のドメイン変更に伴い、登録メールアドレスを変更したいです。手順を教えてください。",
         },
         "output": {
             "category": "account_procedure",
             "confidence": 0.9,
             "flags": [],
-            "reasoning": "アカウントに対する手続きの依頼"
-        }
+            "reasoning": "アカウントに対する手続きの依頼",
+        },
     },
     {
         "input": {
             "title": "グラフの配色を選ばせてほしい",
-            "content": "レポートのグラフの色を自分で選べるようにしてほしいです。今は固定のようです。"
+            "content": "レポートのグラフの色を自分で選べるようにしてほしいです。今は固定のようです。",
         },
-        "output": {
-            "category": "feedback",
-            "confidence": 0.9,
-            "flags": [],
-            "reasoning": "現在存在しない機能の追加要望"
-        }
+        "output": {"category": "feedback", "confidence": 0.9, "flags": [], "reasoning": "現在存在しない機能の追加要望"},
     },
     {
         "input": {
             "title": "先日の対応について",
-            "content": "先日お問い合わせした件のご回答に納得できかねます。恐れ入りますが、責任者の方からご説明いただけますでしょうか。"
+            "content": "先日お問い合わせした件のご回答に納得できかねます。恐れ入りますが、責任者の方からご説明いただけますでしょうか。",
         },
         "output": {
             "category": "other",
             "confidence": 0.9,
             "flags": ["complaint"],
-            "reasoning": "丁寧な依頼形だが、対応への不服と責任者説明の要求（ルール2の不服・要求）"
-        }
-    }
+            "reasoning": "丁寧な依頼形だが、対応への不服と責任者説明の要求（ルール2の不服・要求）",
+        },
+    },
 ]
 
 
@@ -169,10 +149,10 @@ CLASSIFICATION_EXAMPLES = [
 # enterpriseのL2だけ1段高いのは「偉いから」ではなく「大組織の支障は影響の総量が客観的に大きいから」。
 URGENCY_SLA_TABLE: Dict[str, Dict[str, str]] = {
     "L4": {"standard": "critical", "premium": "critical", "enterprise": "critical"},  # 組織の業務停止
-    "L3": {"standard": "high",     "premium": "high",     "enterprise": "high"},      # 個人の業務停止
-    "L2": {"standard": "medium",   "premium": "medium",   "enterprise": "high"},      # 支障あり・回避可
-    "L1": {"standard": "medium",   "premium": "medium",   "enterprise": "medium"},    # 質問・手続き
-    "L0": {"standard": "low",      "premium": "low",      "enterprise": "low"},       # 要望・感謝
+    "L3": {"standard": "high", "premium": "high", "enterprise": "high"},  # 個人の業務停止
+    "L2": {"standard": "medium", "premium": "medium", "enterprise": "high"},  # 支障あり・回避可
+    "L1": {"standard": "medium", "premium": "medium", "enterprise": "medium"},  # 質問・手続き
+    "L0": {"standard": "low", "premium": "low", "enterprise": "low"},  # 要望・感謝
 }
 
 # 修正ルール（表の後に適用する順で記載）
@@ -208,7 +188,7 @@ SENTIMENT_LABEL_RANGES: Dict[str, Tuple[float, float]] = {
     "negative": (-0.6, -0.2),
     "neutral": (-0.2, 0.2),
     "positive": (0.2, 0.6),
-    "very_positive": (0.6, 1.0)
+    "very_positive": (0.6, 1.0),
 }
 
 

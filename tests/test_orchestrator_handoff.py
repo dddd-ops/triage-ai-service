@@ -1,15 +1,22 @@
 """司令塔が、済んだ分析（分類・感情など）の結果を回答案の Task.context["analysis_results"] に渡し、
 回答案を最後に回すことの検証（No.64・65 の前提）。LLM は呼ばず、実行係と評価係を代役にする。"""
+
 import asyncio
 
-from app.agents.orchestrator import AgentOrchestrator
 from app.agents.langgraph_workflow import LangGraphWorkflow
-from app.models.agent_schemas import TaskResult, Evaluation
+from app.agents.orchestrator import AgentOrchestrator
+from app.models.agent_schemas import Evaluation, TaskResult
 
 RESULTS = {
     "classification": {"category": "how_to", "confidence": 0.9, "flags": [], "reasoning": "r"},
     "sentiment": {"overall_score": -0.4, "label": "negative", "key_concerns": []},
-    "response_generation": {"response": "本文" * 60, "tone": "empathetic", "steps": ["s"], "confidence": 0.9, "sources": []},
+    "response_generation": {
+        "response": "本文" * 60,
+        "tone": "empathetic",
+        "steps": ["s"],
+        "confidence": 0.9,
+        "sources": [],
+    },
 }
 
 
@@ -21,8 +28,13 @@ class _Executor:
 
     async def execute_task(self, task, feedback=None):
         self.tasks.append(task)
-        return TaskResult(task_id=task.id, success=True, result=dict(RESULTS[task.type]), execution_time_ms=1,
-                          metadata={"task_type": task.type, "ticket_content": task.ticket_content})
+        return TaskResult(
+            task_id=task.id,
+            success=True,
+            result=dict(RESULTS[task.type]),
+            execution_time_ms=1,
+            metadata={"task_type": task.type, "ticket_content": task.ticket_content},
+        )
 
 
 class _Evaluator:
@@ -43,8 +55,9 @@ class _Enrichment:
 
 
 def _orchestrator(use_langgraph):
-    orch = AgentOrchestrator(openai_service=None, mcp_gateway=None, context_enrichment=_Enrichment(),
-                             use_langgraph=use_langgraph)
+    orch = AgentOrchestrator(
+        openai_service=None, mcp_gateway=None, context_enrichment=_Enrichment(), use_langgraph=use_langgraph
+    )
     orch.task_executor = _Executor()
     orch.quality_evaluator = _Evaluator()
     if use_langgraph:
@@ -53,9 +66,16 @@ def _orchestrator(use_langgraph):
 
 
 def _run(orch, types):
-    return asyncio.run(orch.run_autonomous_analysis(
-        ticket_id=1, ticket_title="件名", ticket_content="本文", user_email="u@example.com",
-        analysis_types=types, max_retries=1))
+    return asyncio.run(
+        orch.run_autonomous_analysis(
+            ticket_id=1,
+            ticket_title="件名",
+            ticket_content="本文",
+            user_email="u@example.com",
+            analysis_types=types,
+            max_retries=1,
+        )
+    )
 
 
 def test_従来経路_回答案は最後に回り分類と感情の結果を受け取る():

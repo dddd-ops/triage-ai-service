@@ -2,11 +2,12 @@
 ラベルとスコアの一貫性は規則（SENTIMENT_LABEL_RANGES の区間）で先に判定し、区間内なら LLM の採点に掛けない。
 2026-11-25 の回帰で、採点モデルが gpt-4o-mini になった評価器が「neutral と 0.0 は不整合」という
 致命注記を付けた（定義上 neutral は 0.0 付近が正しい）。"""
+
 import asyncio
 from datetime import datetime
 
 from app.agents.quality_evaluator_agent import QualityEvaluatorAgent
-from app.models.agent_schemas import TaskResult, QualityCriteria
+from app.models.agent_schemas import QualityCriteria, TaskResult
 
 
 class _LLMSaysInconsistent:
@@ -22,8 +23,14 @@ class _LLMSaysInconsistent:
 
 
 def _eval(result: dict, service):
-    tr = TaskResult(task_id="t", success=True, result=result, execution_time_ms=1,
-                    timestamp=datetime.utcnow(), metadata={"task_type": "sentiment"})
+    tr = TaskResult(
+        task_id="t",
+        success=True,
+        result=result,
+        execution_time_ms=1,
+        timestamp=datetime.utcnow(),
+        metadata={"task_type": "sentiment"},
+    )
     agent = QualityEvaluatorAgent(openai_service=service)
     return asyncio.run(agent.evaluate_result(tr, QualityCriteria(), "sentiment"))
 

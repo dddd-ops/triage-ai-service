@@ -13,6 +13,7 @@
   routers/analysis.py は問合せ本文を "Sample content" に固定しており、送った文が使われない
   （バックログ No.37、DB接続とセットで直す予定）。そのため司令塔（AgentOrchestrator）を直接呼ぶ。
 """
+
 import argparse
 import asyncio
 import json
@@ -23,30 +24,40 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from app.core.logging import configure_logging  # noqa: E402  (import 時点で既定書式が当たる)
-from app.services.openai_service import OpenAIService  # noqa: E402
-from app.services.mcp_gateway_service import MCPGatewayService  # noqa: E402
-from app.services.context_enrichment_service import ContextEnrichmentService  # noqa: E402
 from app.agents.orchestrator import AgentOrchestrator  # noqa: E402
+from app.core.logging import configure_logging  # noqa: E402  (import 時点で既定書式が当たる)
+from app.services.context_enrichment_service import ContextEnrichmentService  # noqa: E402
+from app.services.mcp_gateway_service import MCPGatewayService  # noqa: E402
+from app.services.openai_service import OpenAIService  # noqa: E402
 
 # ---- 用意した問合せ（自由に書き換えてよい）-------------------------------------------
 DEFAULT_CASES = [
-    ("ログインできない",
-     "今朝からパスワードを入力しても『認証に失敗しました』と表示され、社内の全員がログインできません。"
-     "本日15時に顧客向けの報告会があり、システムからレポートを出す必要があります。至急ご対応をお願いします。"),
-    ("請求金額について",
-     "先月分の請求書を確認したところ、契約していないオプションの料金が含まれているようです。"
-     "内訳を教えていただけますでしょうか。お手数をおかけしますがよろしくお願いいたします。"),
-    ("エクスポート機能について",
-     "レポートをCSVで出力したいのですが、どのメニューから操作すればよいか分かりません。"
-     "マニュアルも探しましたが見つかりませんでした。"),
+    (
+        "ログインできない",
+        "今朝からパスワードを入力しても『認証に失敗しました』と表示され、社内の全員がログインできません。"
+        "本日15時に顧客向けの報告会があり、システムからレポートを出す必要があります。至急ご対応をお願いします。",
+    ),
+    (
+        "請求金額について",
+        "先月分の請求書を確認したところ、契約していないオプションの料金が含まれているようです。"
+        "内訳を教えていただけますでしょうか。お手数をおかけしますがよろしくお願いいたします。",
+    ),
+    (
+        "エクスポート機能について",
+        "レポートをCSVで出力したいのですが、どのメニューから操作すればよいか分かりません。"
+        "マニュアルも探しましたが見つかりませんでした。",
+    ),
 ]
 ALL_TYPES = ["classification", "urgency", "sentiment", "response_generation"]
 LOG_DIR = Path(__file__).resolve().parent.parent / "04_動作確認" / "実行ログ"
 
 JP = {
-    "classification": "分類", "urgency": "緊急度", "sentiment": "感情", "response_generation": "回答案",
-    "ok": "ok（そのまま渡せる）", "ok_with_notes": "ok_with_notes（注記付きで渡す）",
+    "classification": "分類",
+    "urgency": "緊急度",
+    "sentiment": "感情",
+    "response_generation": "回答案",
+    "ok": "ok（そのまま渡せる）",
+    "ok_with_notes": "ok_with_notes（注記付きで渡す）",
 }
 
 
@@ -57,7 +68,9 @@ def fmt_result(t: str, r: dict) -> list[str]:
     if not r.get("success"):
         return [f"  失敗: {r.get('error')}"]
     if t == "classification":
-        lines.append(f"  カテゴリ: {out.get('category')}  確信度: {out.get('confidence')}  フラグ: {out.get('flags') or 'なし'}")
+        lines.append(
+            f"  カテゴリ: {out.get('category')}  確信度: {out.get('confidence')}  フラグ: {out.get('flags') or 'なし'}"
+        )
         lines.append(f"  根拠: {out.get('reasoning')}")
     elif t == "urgency":
         lines.append(f"  レベル: {out.get('level')}  スコア: {out.get('score')}")
@@ -68,7 +81,9 @@ def fmt_result(t: str, r: dict) -> list[str]:
         lines.append(f"  困りごと: {out.get('key_concerns')}")
     elif t == "response_generation":
         # 期待トーン＝感情ラベルから規則で決めた値（評価の基準・No.64）。トーン＝モデルの自己申告（参考）
-        lines.append(f"  期待トーン: {out.get('expected_tone')}  自己申告トーン: {out.get('tone')}  想定解決時間: {out.get('estimated_resolution_time')}")
+        lines.append(
+            f"  期待トーン: {out.get('expected_tone')}  自己申告トーン: {out.get('tone')}  想定解決時間: {out.get('estimated_resolution_time')}"
+        )
         srcs = out.get("sources") or []
         if srcs:
             lines.append("  根拠: " + " / ".join(f"[{s['id']}] {s['similarity']:.2f} {s['title']}" for s in srcs))
@@ -92,21 +107,26 @@ def fmt_result(t: str, r: dict) -> list[str]:
 
 def search_only(query: str):
     """LLM を呼ばず、検索係の結果だけを見る（何が根拠として拾われるかを安く確かめる）"""
-    from app.services.retrieval_service import RetrievalService
     from app.core.config import settings
+    from app.services.retrieval_service import RetrievalService
+
     svc = RetrievalService()
     res = svc.search(query)
     print(f"問合せ: {query}")
-    print(f"設定: 上位{settings.RETRIEVAL_TOP_K}件・類似度{settings.RETRIEVAL_MIN_SIMILARITY}以上・{settings.EMBEDDING_MODEL}")
+    print(
+        f"設定: 上位{settings.RETRIEVAL_TOP_K}件・類似度{settings.RETRIEVAL_MIN_SIMILARITY}以上・{settings.EMBEDDING_MODEL}"
+    )
     print("--- 類似チケット")
     for t in res["tickets"] or [{}]:
         if not t:
-            print("  該当なし"); break
+            print("  該当なし")
+            break
         print(f"  [{t['id']}] {t['similarity']:.2f} {t['title']}  → 当時の解決: {t['resolution_summary'][:60]}…")
     print("--- ナレッジ記事")
     for a in res["articles"] or [{}]:
         if not a:
-            print("  該当なし"); break
+            print("  該当なし")
+            break
         print(f"  [{a['id']}] {a['similarity']:.2f} {a['title']}  （更新 {a['updated_at']}）")
 
 
@@ -121,11 +141,14 @@ async def run(cases, types, verbose):
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_path = LOG_DIR / f"{stamp}.md"
     from app.core.config import settings
+
     # 分類の呼び先（第2期-4）。bedrock なら分類だけ Claude、それ以外の分析は OpenAI のまま
     if settings.CLASSIFICATION_PROVIDER == "bedrock":
         provider_line = f"分類の呼び先: Bedrock {settings.BEDROCK_MODEL_ID}（{settings.BEDROCK_REGION}）／他の分析: OpenAI {settings.OPENAI_MODEL}"
     elif settings.CLASSIFICATION_PROVIDER == "anthropic":
-        provider_line = f"分類の呼び先: Claude API {settings.ANTHROPIC_MODEL_ID}／他の分析: OpenAI {settings.OPENAI_MODEL}"
+        provider_line = (
+            f"分類の呼び先: Claude API {settings.ANTHROPIC_MODEL_ID}／他の分析: OpenAI {settings.OPENAI_MODEL}"
+        )
     else:
         provider_line = f"分類の呼び先: OpenAI {settings.OPENAI_MODEL}（他の分析も同じ）"
     md = [f"# 動作確認ログ {stamp}", "", f"分析の種類: {', '.join(types)}", provider_line, ""]
@@ -143,8 +166,12 @@ async def run(cases, types, verbose):
         print("    ... 処理中（1件あたり20〜40秒。外部連携が未設定のため待ち時間を含む）")
         t0 = time.time()
         res = await orch.run_autonomous_analysis(
-            ticket_id=i, ticket_title=title, ticket_content=body,
-            user_email="user@example.com", analysis_types=types, max_retries=3,
+            ticket_id=i,
+            ticket_title=title,
+            ticket_content=body,
+            user_email="user@example.com",
+            analysis_types=types,
+            max_retries=3,
         )
         emit(f"    状態: {res['status']}  所要: {time.time() - t0:.1f}秒")
         if res["status"] != "completed":
@@ -185,7 +212,7 @@ def main():
     if bad:
         sys.exit(f"未対応の分析タイプ: {bad}  使えるのは {ALL_TYPES}")
     if a.title and not a.body:
-        sys.exit("件名と本文の2つを指定してください（例: demo_triage.py \"件名\" \"本文\"）")
+        sys.exit('件名と本文の2つを指定してください（例: demo_triage.py "件名" "本文"）')
     cases = [(a.title, a.body)] if a.title else DEFAULT_CASES
     asyncio.run(run(cases, types, a.verbose))
 

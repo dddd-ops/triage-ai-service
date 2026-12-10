@@ -1,4 +1,5 @@
 """Bedrock 呼び出し係の単体テスト。実際の AWS は呼ばず、偽クライアントで確かめる。"""
+
 import asyncio
 from types import SimpleNamespace
 
@@ -12,20 +13,20 @@ from app.services.bedrock_service import (
     parse_json_block,
 )
 
-
 # ---- JSON の取り出し -------------------------------------------------------------
+
 
 def test_そのままのJSONを読める():
     assert parse_json_block('{"category": "billing", "confidence": 0.9}') == {"category": "billing", "confidence": 0.9}
 
 
 def test_コードフェンス付きでも読める():
-    text = "```json\n{\"category\": \"how_to\", \"flags\": []}\n```"
+    text = '```json\n{"category": "how_to", "flags": []}\n```'
     assert parse_json_block(text)["category"] == "how_to"
 
 
 def test_前後に説明文があっても波括弧の範囲を読む():
-    text = "分類結果は次のとおりです。\n{\"category\": \"other\", \"confidence\": 0.7}\n以上です。"
+    text = '分類結果は次のとおりです。\n{"category": "other", "confidence": 0.7}\n以上です。'
     assert parse_json_block(text)["category"] == "other"
 
 
@@ -35,6 +36,7 @@ def test_JSONが無ければValueError():
 
 
 # ---- プロンプトの組み立て -----------------------------------------------------------
+
 
 def test_OpenAI経路と同じ分類プロンプトが展開される():
     system_text, user_text = build_classification_messages("ログインできない", "認証エラーが出ます")
@@ -47,6 +49,7 @@ def test_OpenAI経路と同じ分類プロンプトが展開される():
 
 
 # ---- 呼び出しと結果の形 -------------------------------------------------------------
+
 
 class _FakeMessages:
     def __init__(self, text: str, stop_reason: str = "end_turn"):
@@ -99,6 +102,7 @@ def test_JSONでない応答は例外になりフォールバック側に渡る(
 
 # ---- Claude API 直結版（接続口とモデルIDだけが違う）-------------------------------------
 
+
 def test_ClaudeAPI版は接頭辞なしのモデルIDで同じ形の呼び出しをする():
     fake = _FakeClient('{"category": "tech_trouble", "confidence": 0.9, "flags": [], "reasoning": "障害"}')
     svc = ClaudeApiService(client=fake)
@@ -113,6 +117,7 @@ def test_ClaudeAPI版は接頭辞なしのモデルIDで同じ形の呼び出し
 def test_ClaudeAPI版の実クライアントはAPIキー方式で作られる(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
     from anthropic import AsyncAnthropic
+
     assert isinstance(ClaudeApiService().client, AsyncAnthropic)
 
 

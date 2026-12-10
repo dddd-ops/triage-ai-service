@@ -3,22 +3,21 @@ Agent Orchestrator - エージェント間の調整とフィードバックル�
 自律型AIエージェントシステムの中核：タスク実行 → 品質評価 → フィードバック → 再実行
 """
 
-import uuid
 import time
-from typing import Dict, Any, Optional, List
+import uuid
 from datetime import datetime
+from typing import Any, Dict, List, Optional
+
 from loguru import logger
 
-from app.services.openai_service import OpenAIService
-from app.services.mcp_gateway_service import MCPGatewayService
-from app.services.context_enrichment_service import ContextEnrichmentService
-from app.agents.task_executor_agent import TaskExecutorAgent
 from app.agents.quality_evaluator_agent import QualityEvaluatorAgent
-from app.models.agent_schemas import (
-    Task, TaskResult, QualityCriteria, Evaluation, AgentFeedback, AgentExecutionLog
-)
-from app.models.context_schemas import EnrichedTicketContext
+from app.agents.task_executor_agent import TaskExecutorAgent
 from app.core.config import settings
+from app.models.agent_schemas import AgentExecutionLog, AgentFeedback, QualityCriteria, Task
+from app.models.context_schemas import EnrichedTicketContext
+from app.services.context_enrichment_service import ContextEnrichmentService
+from app.services.mcp_gateway_service import MCPGatewayService
+from app.services.openai_service import OpenAIService
 
 
 class AgentOrchestrator:
@@ -29,7 +28,7 @@ class AgentOrchestrator:
         openai_service: OpenAIService,
         mcp_gateway: MCPGatewayService,
         context_enrichment: ContextEnrichmentService,
-        use_langgraph: Optional[bool] = None
+        use_langgraph: Optional[bool] = None,
     ):
         self.openai_service = openai_service
         self.mcp_gateway = mcp_gateway
@@ -51,10 +50,11 @@ class AgentOrchestrator:
         if self.use_langgraph:
             try:
                 from app.agents.langgraph_workflow import LangGraphWorkflow
+
                 self.langgraph_workflow = LangGraphWorkflow(
                     task_executor=self.task_executor,
                     quality_evaluator=self.quality_evaluator,
-                    context_enrichment=self.context_enrichment
+                    context_enrichment=self.context_enrichment,
                 )
                 self.logger.info("LangGraph workflow initialized")
             except ImportError as e:
@@ -74,7 +74,7 @@ class AgentOrchestrator:
         category: Optional[str] = None,
         priority: str = "medium",
         max_retries: int = 3,
-        quality_criteria: Optional[QualityCriteria] = None
+        quality_criteria: Optional[QualityCriteria] = None,
     ) -> Dict[str, Any]:
         """
         自律型AI分析を実行
@@ -100,7 +100,7 @@ class AgentOrchestrator:
             "Orchestrator started autonomous analysis",
             orchestration_id=orchestration_id,
             ticket_id=ticket_id,
-            analysis_types=analysis_types
+            analysis_types=analysis_types,
         )
 
         try:
@@ -112,7 +112,7 @@ class AgentOrchestrator:
                 ticket_content=ticket_content,
                 user_email=user_email,
                 category=category,
-                priority=priority
+                priority=priority,
             )
             self._log_execution("orchestrator", orchestration_id, "completed", "context_enrichment")
 
@@ -147,7 +147,7 @@ class AgentOrchestrator:
                             results[analysis_type] = {
                                 "success": False,
                                 "error": analysis_result.get("error", "Unknown error"),
-                                "retry_count": 0
+                                "retry_count": 0,
                             }
                     except Exception as e:
                         self.logger.warning(f"LangGraph workflow failed, falling back to traditional workflow: {e}")
@@ -194,14 +194,14 @@ class AgentOrchestrator:
                     "total_execution_time_ms": total_time_ms,
                     "context_enriched": True,
                     "retry_counts": {k: v.get("retry_count", 0) for k, v in results.items()},
-                    "timestamp": datetime.utcnow().isoformat()
-                }
+                    "timestamp": datetime.utcnow().isoformat(),
+                },
             }
 
             self.logger.info(
                 "Orchestrator completed autonomous analysis",
                 orchestration_id=orchestration_id,
-                total_time_ms=total_time_ms
+                total_time_ms=total_time_ms,
             )
 
             return final_result
@@ -210,10 +210,7 @@ class AgentOrchestrator:
             total_time_ms = int((time.time() - start_time) * 1000)
 
             self.logger.error(
-                "Orchestrator failed",
-                orchestration_id=orchestration_id,
-                error=str(e),
-                total_time_ms=total_time_ms
+                "Orchestrator failed", orchestration_id=orchestration_id, error=str(e), total_time_ms=total_time_ms
             )
 
             return {
@@ -221,10 +218,7 @@ class AgentOrchestrator:
                 "ticket_id": ticket_id,
                 "status": "failed",
                 "error": str(e),
-                "metadata": {
-                    "total_execution_time_ms": total_time_ms,
-                    "timestamp": datetime.utcnow().isoformat()
-                }
+                "metadata": {"total_execution_time_ms": total_time_ms, "timestamp": datetime.utcnow().isoformat()},
             }
 
     async def _run_autonomous_single_analysis(
@@ -250,7 +244,11 @@ class AgentOrchestrator:
         while retry_count <= max_retries:
             try:
                 # タスク定義の作成
-                context = enriched_context.model_dump() if hasattr(enriched_context, "model_dump") else enriched_context.dict()
+                context = (
+                    enriched_context.model_dump()
+                    if hasattr(enriched_context, "model_dump")
+                    else enriched_context.dict()
+                )
                 if analysis_results:
                     context["analysis_results"] = analysis_results
                 task = Task(
@@ -261,7 +259,7 @@ class AgentOrchestrator:
                     ticket_content=ticket_content,
                     context=context,
                     ai_model=None,
-                    temperature=0.0
+                    temperature=0.0,
                 )
 
                 # ステップ1: タスク実行エージェントで分析実行
@@ -276,15 +274,11 @@ class AgentOrchestrator:
                             "Task execution failed, retrying",
                             task_id=task.id,
                             retry_count=retry_count,
-                            error=task_result.error
+                            error=task_result.error,
                         )
                         continue
                     else:
-                        return {
-                            "success": False,
-                            "error": task_result.error,
-                            "retry_count": retry_count
-                        }
+                        return {"success": False, "error": task_result.error, "retry_count": retry_count}
 
                 # ステップ2: 品質評価エージェントで結果を評価
                 self._log_execution("quality_evaluator", task.id, "started", "")
@@ -301,7 +295,7 @@ class AgentOrchestrator:
                         "Quality evaluation finalized",
                         task_id=task.id,
                         verdict=evaluation.verdict,
-                        retry_count=retry_count
+                        retry_count=retry_count,
                     )
 
                     return {
@@ -311,7 +305,7 @@ class AgentOrchestrator:
                             "passed": evaluation.passed,
                             "score": evaluation.score,
                             "issues": evaluation.issues,
-                            "feedback": evaluation.feedback
+                            "feedback": evaluation.feedback,
                         },
                         "quality": {
                             "verdict": evaluation.verdict,
@@ -319,13 +313,11 @@ class AgentOrchestrator:
                             "hints": [i.message for i in evaluation.minor_issues],
                         },
                         "retry_count": retry_count,
-                        "execution_time_ms": task_result.execution_time_ms
+                        "execution_time_ms": task_result.execution_time_ms,
                     }
                 else:
                     # 再試行可能（致命かつ修正可能） → フィードバックを生成して再実行
-                    last_feedback = self.quality_evaluator.create_feedback(
-                        task_result, evaluation, analysis_type
-                    )
+                    last_feedback = self.quality_evaluator.create_feedback(task_result, evaluation, analysis_type)
 
                     retry_count += 1
 
@@ -333,42 +325,25 @@ class AgentOrchestrator:
                         "Quality evaluation retryable, retrying with feedback",
                         task_id=task.id,
                         issues=evaluation.issues,
-                        retry_count=retry_count
+                        retry_count=retry_count,
                     )
                     continue
 
             except Exception as e:
                 self.logger.error(
-                    "Error in autonomous analysis",
-                    task_id=task_id,
-                    retry_count=retry_count,
-                    error=str(e)
+                    "Error in autonomous analysis", task_id=task_id, retry_count=retry_count, error=str(e)
                 )
 
                 if retry_count < max_retries:
                     retry_count += 1
                     continue
                 else:
-                    return {
-                        "success": False,
-                        "error": str(e),
-                        "retry_count": retry_count
-                    }
+                    return {"success": False, "error": str(e), "retry_count": retry_count}
 
         # ここに到達することは通常ないが、念のため
-        return {
-            "success": False,
-            "error": "Unexpected end of retry loop",
-            "retry_count": retry_count
-        }
+        return {"success": False, "error": "Unexpected end of retry loop", "retry_count": retry_count}
 
-    def _log_execution(
-        self,
-        agent_name: str,
-        task_id: str,
-        status: str,
-        metadata: str = ""
-    ) -> None:
+    def _log_execution(self, agent_name: str, task_id: str, status: str, metadata: str = "") -> None:
         """実行ログの記録"""
         log = AgentExecutionLog(
             agent_name=agent_name,
@@ -376,7 +351,7 @@ class AgentOrchestrator:
             execution_id=str(uuid.uuid4()),
             status=status,
             start_time=datetime.utcnow(),
-            metadata={"metadata_str": metadata}
+            metadata={"metadata_str": metadata},
         )
 
         self.execution_logs.append(log)
@@ -409,8 +384,4 @@ class AgentOrchestrator:
                 by_status[log.status] = 0
             by_status[log.status] += 1
 
-        return {
-            "total_executions": total_executions,
-            "by_agent": by_agent,
-            "by_status": by_status
-        }
+        return {"total_executions": total_executions, "by_agent": by_agent, "by_status": by_status}

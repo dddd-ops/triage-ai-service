@@ -5,19 +5,20 @@ MCP経由で外部データ（CRM、請求、ナレッジベース）を取得�
 
 import asyncio
 from typing import Optional
+
 from loguru import logger
 
 from app.core.config import settings
+from app.models.context_schemas import (
+    BillingContext,
+    CustomerContext,
+    EnrichedTicketContext,
+    KnowledgeContext,
+    SimilarTicketInfo,
+    TicketContext,
+)
 from app.services.mcp_gateway_service import MCPGatewayService, MCPRequest
 from app.services.retrieval_service import RetrievalService
-from app.models.context_schemas import (
-    EnrichedTicketContext,
-    TicketContext,
-    CustomerContext,
-    BillingContext,
-    KnowledgeContext,
-    SimilarTicketInfo
-)
 
 
 class ContextEnrichmentService:
@@ -38,7 +39,7 @@ class ContextEnrichmentService:
         ticket_content: str,
         user_email: str,
         category: Optional[str] = None,
-        priority: str = "medium"
+        priority: str = "medium",
     ) -> EnrichedTicketContext:
         """
         チケットコンテキストを強化（MCP経由で外部データを収集）
@@ -63,7 +64,7 @@ class ContextEnrichmentService:
             content=ticket_content,
             category=category,
             priority=priority,
-            user_email=user_email
+            user_email=user_email,
         )
 
         # 2026-09-06 修正(I2a): 文書側の埋め込みが「件名＋本文」（_doc_text）なので、
@@ -84,7 +85,7 @@ class ContextEnrichmentService:
             customer_context=customer_context,
             billing_context=billing_context,
             knowledge_context=knowledge_context,
-            similar_tickets=similar_tickets
+            similar_tickets=similar_tickets,
         )
 
         self.logger.info(
@@ -93,16 +94,13 @@ class ContextEnrichmentService:
             customer_data_available=bool(customer_context.profile),
             billing_data_available=bool(billing_context.subscription_status),
             knowledge_articles_count=len(knowledge_context.relevant_articles),
-            similar_tickets_count=len(similar_tickets)
+            similar_tickets_count=len(similar_tickets),
         )
 
         return enriched_context
 
     async def _fetch_mcp_data_parallel(
-        self,
-        user_email: str,
-        ticket_content: str,
-        category: Optional[str]
+        self, user_email: str, ticket_content: str, category: Optional[str]
     ) -> tuple[CustomerContext, BillingContext, KnowledgeContext]:
         """並行してMCPデータを取得"""
         import asyncio
@@ -113,10 +111,7 @@ class ContextEnrichmentService:
         knowledge_task = self._fetch_knowledge_context(ticket_content, category)
 
         customer_context, billing_context, knowledge_context = await asyncio.gather(
-            customer_task,
-            billing_task,
-            knowledge_task,
-            return_exceptions=True
+            customer_task, billing_task, knowledge_task, return_exceptions=True
         )
 
         # エラーハンドリング（例外が発生した場合は空のコンテキストを返す）
@@ -143,8 +138,8 @@ class ContextEnrichmentService:
                 MCPRequest(
                     method="GET",
                     resource=f"/customers/{user_email}",
-                    parameters={"include": ["profile", "contract", "interactions"]}
-                )
+                    parameters={"include": ["profile", "contract", "interactions"]},
+                ),
             )
 
             if not response.success or not response.data:
@@ -162,7 +157,7 @@ class ContextEnrichmentService:
                     "total_tickets": data["profile"].get("total_tickets", 0),
                     "satisfaction_score": data["profile"].get("satisfaction_score", 0.0),
                     "preferred_channel": data["profile"].get("preferred_channel", "email"),
-                    "interaction_history": data.get("interactions", [])
+                    "interaction_history": data.get("interactions", []),
                 }
 
             # 契約情報の構築
@@ -171,7 +166,7 @@ class ContextEnrichmentService:
                 contract = {
                     "plan_name": data["contract"].get("plan_name", ""),
                     "support_level": data["contract"].get("support_level", "standard"),
-                    "features": data["contract"].get("features", [])
+                    "features": data["contract"].get("features", []),
                 }
 
             return CustomerContext(profile=profile, contract=contract)
@@ -189,8 +184,8 @@ class ContextEnrichmentService:
                 MCPRequest(
                     method="GET",
                     resource=f"/customers/{user_email}",
-                    parameters={"include": ["subscription", "invoices", "payment_issues"]}
-                )
+                    parameters={"include": ["subscription", "invoices", "payment_issues"]},
+                ),
             )
 
             if not response.success or not response.data:
@@ -214,18 +209,14 @@ class ContextEnrichmentService:
                 subscription_status=subscription_status,
                 payment_issues=payment_issues,
                 recent_invoices=recent_invoices,
-                can_create_ticket=can_create_ticket
+                can_create_ticket=can_create_ticket,
             )
 
         except Exception as e:
             self.logger.error("Error fetching billing context", error=str(e))
             return BillingContext()
 
-    async def _fetch_knowledge_context(
-        self,
-        ticket_content: str,
-        category: Optional[str]
-    ) -> KnowledgeContext:
+    async def _fetch_knowledge_context(self, ticket_content: str, category: Optional[str]) -> KnowledgeContext:
         """ナレッジベースから関連記事を取得"""
         if self.retrieval is not None:
             articles = await asyncio.to_thread(self.retrieval.search_articles, ticket_content)
@@ -237,12 +228,8 @@ class ContextEnrichmentService:
                 MCPRequest(
                     method="POST",
                     resource="/search",
-                    parameters={
-                        "query": ticket_content,
-                        "category": category,
-                        "limit": 10
-                    }
-                )
+                    parameters={"query": ticket_content, "category": category, "limit": 10},
+                ),
             )
 
             relevant_articles = []
@@ -252,14 +239,7 @@ class ContextEnrichmentService:
             # 人気記事取得（カテゴリ別）
             popular_response = await self.mcp_gateway.execute_request(
                 "knowledge_base",
-                MCPRequest(
-                    method="GET",
-                    resource="/articles/popular",
-                    parameters={
-                        "category": category,
-                        "limit": 5
-                    }
-                )
+                MCPRequest(method="GET", resource="/articles/popular", parameters={"category": category, "limit": 5}),
             )
 
             popular_solutions = []
@@ -267,26 +247,21 @@ class ContextEnrichmentService:
                 popular_solutions = popular_response.data.get("articles", [])
 
             # カテゴリ提案（関連記事から抽出）
-            suggested_categories = list(set([
-                article.get("category") for article in relevant_articles
-                if article.get("category")
-            ]))
+            suggested_categories = list(
+                set([article.get("category") for article in relevant_articles if article.get("category")])
+            )
 
             return KnowledgeContext(
                 relevant_articles=relevant_articles,
                 popular_solutions=popular_solutions,
-                suggested_categories=suggested_categories
+                suggested_categories=suggested_categories,
             )
 
         except Exception as e:
             self.logger.error("Error fetching knowledge context", error=str(e))
             return KnowledgeContext()
 
-    async def _find_similar_tickets(
-        self,
-        ticket_content: str,
-        category: Optional[str]
-    ) -> list[SimilarTicketInfo]:
+    async def _find_similar_tickets(self, ticket_content: str, category: Optional[str]) -> list[SimilarTicketInfo]:
         """
         類似チケット検索
         （実際の実装では、内部データベースやベクトル検索を使用）
@@ -295,7 +270,10 @@ class ContextEnrichmentService:
             hits = await asyncio.to_thread(self.retrieval.search_tickets, ticket_content)
             return [
                 SimilarTicketInfo(
-                    id=h["id"], title=h["title"], content=h.get("content", ""), category=h.get("category"),
+                    id=h["id"],
+                    title=h["title"],
+                    content=h.get("content", ""),
+                    category=h.get("category"),
                     resolution_summary=h.get("resolution_summary"),
                     resolution_time_hours=h.get("resolution_time_hours"),
                     similarity_score=h["similarity"],
@@ -309,12 +287,8 @@ class ContextEnrichmentService:
                 MCPRequest(
                     method="POST",
                     resource="/tickets/similar",
-                    parameters={
-                        "content": ticket_content,
-                        "category": category,
-                        "limit": 5
-                    }
-                )
+                    parameters={"content": ticket_content, "category": category, "limit": 5},
+                ),
             )
 
             if not response.success or not response.data:
@@ -322,13 +296,15 @@ class ContextEnrichmentService:
 
             similar_tickets = []
             for ticket_data in response.data.get("tickets", []):
-                similar_tickets.append(SimilarTicketInfo(
-                    id=str(ticket_data.get("id", "")),
-                    title=ticket_data.get("title", ""),
-                    resolution_summary=ticket_data.get("resolution_summary"),
-                    resolution_time_hours=ticket_data.get("resolution_time_hours"),
-                    similarity_score=ticket_data.get("similarity_score", 0.0)
-                ))
+                similar_tickets.append(
+                    SimilarTicketInfo(
+                        id=str(ticket_data.get("id", "")),
+                        title=ticket_data.get("title", ""),
+                        resolution_summary=ticket_data.get("resolution_summary"),
+                        resolution_time_hours=ticket_data.get("resolution_time_hours"),
+                        similarity_score=ticket_data.get("similarity_score", 0.0),
+                    )
+                )
 
             return similar_tickets
 

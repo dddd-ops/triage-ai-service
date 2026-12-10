@@ -1,5 +1,6 @@
 """分類の呼び先切替（CLASSIFICATION_PROVIDER）の単体テスト。
 OpenAI も Bedrock も実際には呼ばず、差し替えが分類だけに効くことを確かめる。"""
+
 import asyncio
 
 from app.agents.task_executor_agent import TaskExecutorAgent
@@ -17,7 +18,9 @@ class _StubBedrock:
 
     async def classify(self, ticket_title, ticket_content, context_info=""):
         self.calls.append((ticket_title, ticket_content, context_info))
-        return BedrockReply(data=self.data, usage={"input_tokens": 1000, "output_tokens": 50}, model="anthropic.claude-stub")
+        return BedrockReply(
+            data=self.data, usage={"input_tokens": 1000, "output_tokens": 50}, model="anthropic.claude-stub"
+        )
 
 
 class _NoOpenAI:
@@ -28,8 +31,14 @@ class _NoOpenAI:
 
 
 def _task(task_type="classification"):
-    return Task(id="t1", type=task_type, ticket_id=1,
-                ticket_title="請求金額について", ticket_content="先月の2倍になっています", context=None)
+    return Task(
+        id="t1",
+        type=task_type,
+        ticket_id=1,
+        ticket_title="請求金額について",
+        ticket_content="先月の2倍になっています",
+        context=None,
+    )
 
 
 def test_bedrock指定なら分類はBedrock経由で動きOpenAIは呼ばれない(monkeypatch):
@@ -96,6 +105,7 @@ def test_anthropic指定でも同じ係の形で分類が動く(monkeypatch):
 
 def test_anthropic指定ならClaudeAPI直結の係が選ばれる(monkeypatch):
     from app.services.bedrock_service import BedrockService, ClaudeApiService
+
     monkeypatch.setattr(settings, "CLASSIFICATION_PROVIDER", "anthropic")
     assert isinstance(TaskExecutorAgent(_NoOpenAI())._bedrock(), ClaudeApiService)
     monkeypatch.setattr(settings, "CLASSIFICATION_PROVIDER", "bedrock")

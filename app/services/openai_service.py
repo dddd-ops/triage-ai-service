@@ -3,18 +3,19 @@ OpenAI Service - OpenAI API呼び出しの統一インターフェース
 JSON mode対応、エラーハンドリング、リトライロジックを含む
 """
 
-import json
 import asyncio
-from typing import Dict, Any, Optional, List
-from openai import OpenAI, APIError, RateLimitError, APIConnectionError
+import json
+from typing import Any, Dict, List, Optional
+
 from loguru import logger
+from openai import APIConnectionError, APIError, OpenAI, RateLimitError
 
 from app.core.config import settings
 from app.core.quality_config import OPENAI_CONFIG
 from app.prompts.evaluation_prompts import (
     ConsistencyEvaluationPromptTemplate,
     ToneEvaluationPromptTemplate,
-    UsefulnessEvaluationPromptTemplate
+    UsefulnessEvaluationPromptTemplate,
 )
 
 
@@ -37,6 +38,7 @@ class OpenAIService:
         if self.use_langchain:
             try:
                 from app.services.langchain_service import LangChainService
+
                 self.langchain_service = LangChainService()
                 self.logger.info("Using LangChain for OpenAI calls")
             except ImportError as e:
@@ -49,7 +51,7 @@ class OpenAIService:
         response_format: Optional[Dict[str, str]] = None,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
-        max_retries: Optional[int] = None
+        max_retries: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         OpenAI Chat Completion API呼び出し（リトライ付き、LangChain対応）
@@ -65,19 +67,15 @@ class OpenAIService:
             APIレスポンスの辞書
         """
         # LangChainを使用する場合
-        if self.use_langchain and hasattr(self, 'langchain_service'):
+        if self.use_langchain and hasattr(self, "langchain_service"):
             try:
                 if response_format and response_format.get("type") == "json_object":
                     return await self.langchain_service.chat_completion_json(
-                        messages=messages,
-                        temperature=temperature,
-                        max_tokens=max_tokens
+                        messages=messages, temperature=temperature, max_tokens=max_tokens
                     )
                 else:
                     return await self.langchain_service.chat_completion(
-                        messages=messages,
-                        temperature=temperature,
-                        max_tokens=max_tokens
+                        messages=messages, temperature=temperature, max_tokens=max_tokens
                     )
             except Exception as e:
                 self.logger.warning(f"LangChain call failed, falling back to OpenAI: {e}")
@@ -97,7 +95,7 @@ class OpenAIService:
                     temperature=temperature,
                     max_tokens=max_tokens,
                     response_format=response_format,
-                    timeout=self.config["timeout"]
+                    timeout=self.config["timeout"],
                 )
 
                 content = response.choices[0].message.content
@@ -113,14 +111,10 @@ class OpenAIService:
 
                 return {"content": content}
 
-            except RateLimitError as e:
+            except RateLimitError:
                 if attempt < max_retries:
-                    wait_time = 2 ** attempt  # 指数バックオフ
-                    self.logger.warning(
-                        "Rate limit exceeded, retrying",
-                        attempt=attempt,
-                        wait_time=wait_time
-                    )
+                    wait_time = 2**attempt  # 指数バックオフ
+                    self.logger.warning("Rate limit exceeded, retrying", attempt=attempt, wait_time=wait_time)
                     await asyncio.sleep(wait_time)
                     continue
                 else:
@@ -129,12 +123,9 @@ class OpenAIService:
 
             except APIConnectionError as e:
                 if attempt < max_retries:
-                    wait_time = 2 ** attempt
+                    wait_time = 2**attempt
                     self.logger.warning(
-                        "API connection error, retrying",
-                        attempt=attempt,
-                        wait_time=wait_time,
-                        error=str(e)
+                        "API connection error, retrying", attempt=attempt, wait_time=wait_time, error=str(e)
                     )
                     await asyncio.sleep(wait_time)
                     continue
@@ -153,10 +144,7 @@ class OpenAIService:
         raise Exception("Max retries exceeded")
 
     async def chat_completion_json(
-        self,
-        messages: List[Dict[str, str]],
-        temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None
+        self, messages: List[Dict[str, str]], temperature: Optional[float] = None, max_tokens: Optional[int] = None
     ) -> Dict[str, Any]:
         """
         JSON modeでのChat Completion呼び出し（LangChain対応）
@@ -170,12 +158,10 @@ class OpenAIService:
             JSONパース済みのレスポンス
         """
         # LangChainを使用する場合
-        if self.use_langchain and hasattr(self, 'langchain_service'):
+        if self.use_langchain and hasattr(self, "langchain_service"):
             try:
                 return await self.langchain_service.chat_completion_json(
-                    messages=messages,
-                    temperature=temperature,
-                    max_tokens=max_tokens
+                    messages=messages, temperature=temperature, max_tokens=max_tokens
                 )
             except Exception as e:
                 self.logger.warning(f"LangChain JSON call failed, falling back to OpenAI: {e}")
@@ -183,10 +169,7 @@ class OpenAIService:
 
         # 通常のOpenAI呼び出し（フォールバックまたはLangChain未使用時）
         return await self.chat_completion(
-            messages=messages,
-            response_format={"type": "json_object"},
-            temperature=temperature,
-            max_tokens=max_tokens
+            messages=messages, response_format={"type": "json_object"}, temperature=temperature, max_tokens=max_tokens
         )
 
     # 後方互換性のためのメソッド（Phase 2で置き換え予定）
@@ -208,17 +191,10 @@ class OpenAIService:
     def similar_tickets(self, text: str) -> list[dict]:
         """後方互換性のためのメソッド（非推奨）"""
         self.logger.warning("Using deprecated similar_tickets method, use TaskExecutorAgent instead")
-        return [
-            {"id": 101, "ticket_number": "T-000101", "title": "Login issue", "similarity_score": 0.78}
-        ]
+        return [{"id": 101, "ticket_number": "T-000101", "title": "Login issue", "similarity_score": 0.78}]
 
     async def evaluate_consistency(
-        self,
-        field1_name: str,
-        field1_value: Any,
-        field2_name: str,
-        field2_value: Any,
-        context: Optional[str] = None
+        self, field1_name: str, field1_value: Any, field2_name: str, field2_value: Any, context: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         LLMによる一貫性評価（LangChain対応）
@@ -234,7 +210,7 @@ class OpenAIService:
             {"consistent": bool, "reasoning": str, "confidence": float}
         """
         # LangChainを使用する場合
-        if self.use_langchain and hasattr(self, 'langchain_service'):
+        if self.use_langchain and hasattr(self, "langchain_service"):
             try:
                 prompt_template = ConsistencyEvaluationPromptTemplate.create()
 
@@ -245,9 +221,9 @@ class OpenAIService:
                         "field1_value": str(field1_value),
                         "field2_name": field2_name,
                         "field2_value": str(field2_value),
-                        "context": context or ""
+                        "context": context or "",
                     },
-                    temperature=0.0
+                    temperature=0.0,
                 )
                 return response
             except Exception as e:
@@ -271,19 +247,11 @@ Return a JSON object with:
 
 Return JSON format: {{"consistent": true/false, "reasoning": "...", "confidence": 0.0-1.0}}"""
 
-        messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt}
-        ]
+        messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}]
 
         return await self.chat_completion_json(messages=messages, temperature=0.0)
 
-    async def evaluate_tone(
-        self,
-        text: str,
-        expected_tone: str,
-        context: Optional[str] = None
-    ) -> Dict[str, Any]:
+    async def evaluate_tone(self, text: str, expected_tone: str, context: Optional[str] = None) -> Dict[str, Any]:
         """
         LLMによるトーン評価（LangChain対応）
 
@@ -296,18 +264,14 @@ Return JSON format: {{"consistent": true/false, "reasoning": "...", "confidence"
             {"appropriate": bool, "detected_tone": str, "reasoning": str, "confidence": float}
         """
         # LangChainを使用する場合
-        if self.use_langchain and hasattr(self, 'langchain_service'):
+        if self.use_langchain and hasattr(self, "langchain_service"):
             try:
                 prompt_template = ToneEvaluationPromptTemplate.create()
 
                 response = await self.langchain_service.invoke_chain(
                     prompt_template=prompt_template,
-                    input_variables={
-                        "text": text,
-                        "expected_tone": expected_tone,
-                        "context": context or ""
-                    },
-                    temperature=0.0
+                    input_variables={"text": text, "expected_tone": expected_tone, "context": context or ""},
+                    temperature=0.0,
                 )
                 return response
             except Exception as e:
@@ -331,18 +295,12 @@ Text: {text}
 
 Return JSON format: {{"appropriate": true/false, "detected_tone": "...", "reasoning": "...", "confidence": 0.0-1.0}}"""
 
-        messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt}
-        ]
+        messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}]
 
         return await self.chat_completion_json(messages=messages, temperature=0.0)
 
     async def evaluate_usefulness(
-        self,
-        original_query: str,
-        generated_response: str,
-        context: Optional[Dict[str, Any]] = None
+        self, original_query: str, generated_response: str, context: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         """
         LLMによる有用性評価（LangChain対応）
@@ -356,7 +314,7 @@ Return JSON format: {{"appropriate": true/false, "detected_tone": "...", "reason
             {"useful": bool, "helpfulness_score": float, "reasoning": str, "missing_elements": List[str], "confidence": float}
         """
         # LangChainを使用する場合
-        if self.use_langchain and hasattr(self, 'langchain_service'):
+        if self.use_langchain and hasattr(self, "langchain_service"):
             try:
                 prompt_template = UsefulnessEvaluationPromptTemplate.create()
 
@@ -368,9 +326,9 @@ Return JSON format: {{"appropriate": true/false, "detected_tone": "...", "reason
                     input_variables={
                         "original_query": original_query,
                         "generated_response": generated_response,
-                        "context_info": context_info
+                        "context_info": context_info,
                     },
-                    temperature=0.0
+                    temperature=0.0,
                 )
                 return response
             except Exception as e:
@@ -401,9 +359,6 @@ Response: {generated_response}
 
 Return JSON format: {{"useful": true/false, "helpfulness_score": 0.0-1.0, "reasoning": "...", "missing_elements": [...], "confidence": 0.0-1.0}}"""
 
-        messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt}
-        ]
+        messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}]
 
         return await self.chat_completion_json(messages=messages, temperature=0.0)

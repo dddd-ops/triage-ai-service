@@ -1,13 +1,24 @@
 """検索対象データ（過去チケット・ナレッジ記事）の整合テスト。
 ID の重複・必須項目の欠け・カテゴリの逸脱を、コミット前に機械で止める。"""
+
 import json
 from pathlib import Path
+
 from app.core.quality_config import QUALITY_THRESHOLDS
 
 DATA = Path(__file__).resolve().parents[1] / "app" / "data"
 VALID_CATEGORIES = set(QUALITY_THRESHOLDS["classification"]["valid_categories"])
-TICKET_FIELDS = {"id", "title", "content", "category", "urgency", "customer_tier",
-                 "resolution_summary", "resolution_time_hours", "resolved_at"}
+TICKET_FIELDS = {
+    "id",
+    "title",
+    "content",
+    "category",
+    "urgency",
+    "customer_tier",
+    "resolution_summary",
+    "resolution_time_hours",
+    "resolved_at",
+}
 ARTICLE_FIELDS = {"id", "title", "category", "content", "tags", "updated_at"}
 
 

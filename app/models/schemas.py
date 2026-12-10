@@ -1,6 +1,6 @@
-from pydantic import BaseModel, Field
-from typing import Literal, List, Optional, Dict, Any
+from typing import Any, Dict, List, Literal, Optional
 
+from pydantic import BaseModel, Field
 
 AnalysisType = Literal["classification", "sentiment", "urgency", "similar_tickets", "response_generation"]
 

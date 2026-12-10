@@ -3,12 +3,13 @@ MCP Gateway Service - 外部システム連携統一インターフェース
 商用レベルの実装：認証、レート制限、リトライ、キャッシュ、エラーハンドリング
 """
 
-import time
-import json
 import asyncio
-from typing import Dict, Optional, Any
-from datetime import datetime, timedelta
-from httpx import AsyncClient, Timeout, Response
+import json
+import time
+from datetime import datetime
+from typing import Any, Dict, Optional
+
+from httpx import AsyncClient, Response, Timeout
 from loguru import logger
 
 from app.core.config import settings
@@ -17,6 +18,7 @@ from app.models.mcp_schemas import MCPConnection, MCPRequest, MCPResponse
 
 class RateLimitCounter:
     """レート制限カウンター"""
+
     def __init__(self):
         self.count: int = 0
         self.reset_time: float = time.time() + 60  # 1分後
@@ -37,72 +39,50 @@ class MCPGatewayService:
     def _initialize_connections(self) -> None:
         """MCP接続設定の初期化"""
         # CRM接続設定
-        self._register_connection({
-            "id": "crm_system",
-            "name": "Customer CRM",
-            "endpoint": settings.CRM_MCP_ENDPOINT,
-            "authentication": {
-                "type": "oauth2",
-                "credentials": {
-                    "client_id": settings.CRM_CLIENT_ID,
-                    "client_secret": settings.CRM_CLIENT_SECRET,
-                    "token_url": settings.CRM_TOKEN_URL
-                }
-            },
-            "rate_limit": {
-                "requests_per_minute": 100,
-                "requests_per_hour": 5000
-            },
-            "timeout_ms": 10000,
-            "retry_config": {
-                "max_attempts": 3,
-                "backoff_factor": 2
+        self._register_connection(
+            {
+                "id": "crm_system",
+                "name": "Customer CRM",
+                "endpoint": settings.CRM_MCP_ENDPOINT,
+                "authentication": {
+                    "type": "oauth2",
+                    "credentials": {
+                        "client_id": settings.CRM_CLIENT_ID,
+                        "client_secret": settings.CRM_CLIENT_SECRET,
+                        "token_url": settings.CRM_TOKEN_URL,
+                    },
+                },
+                "rate_limit": {"requests_per_minute": 100, "requests_per_hour": 5000},
+                "timeout_ms": 10000,
+                "retry_config": {"max_attempts": 3, "backoff_factor": 2},
             }
-        })
+        )
 
         # 請求システム接続設定
-        self._register_connection({
-            "id": "billing_system",
-            "name": "Billing System",
-            "endpoint": settings.BILLING_MCP_ENDPOINT,
-            "authentication": {
-                "type": "api_key",
-                "credentials": {
-                    "api_key": settings.BILLING_API_KEY
-                }
-            },
-            "rate_limit": {
-                "requests_per_minute": 50,
-                "requests_per_hour": 2000
-            },
-            "timeout_ms": 15000,
-            "retry_config": {
-                "max_attempts": 3,
-                "backoff_factor": 2
+        self._register_connection(
+            {
+                "id": "billing_system",
+                "name": "Billing System",
+                "endpoint": settings.BILLING_MCP_ENDPOINT,
+                "authentication": {"type": "api_key", "credentials": {"api_key": settings.BILLING_API_KEY}},
+                "rate_limit": {"requests_per_minute": 50, "requests_per_hour": 2000},
+                "timeout_ms": 15000,
+                "retry_config": {"max_attempts": 3, "backoff_factor": 2},
             }
-        })
+        )
 
         # ナレッジベース接続設定
-        self._register_connection({
-            "id": "knowledge_base",
-            "name": "External Knowledge Base",
-            "endpoint": settings.KNOWLEDGE_MCP_ENDPOINT,
-            "authentication": {
-                "type": "api_key",
-                "credentials": {
-                    "api_token": settings.KNOWLEDGE_API_TOKEN
-                }
-            },
-            "rate_limit": {
-                "requests_per_minute": 200,
-                "requests_per_hour": 10000
-            },
-            "timeout_ms": 8000,
-            "retry_config": {
-                "max_attempts": 2,
-                "backoff_factor": 1.5
+        self._register_connection(
+            {
+                "id": "knowledge_base",
+                "name": "External Knowledge Base",
+                "endpoint": settings.KNOWLEDGE_MCP_ENDPOINT,
+                "authentication": {"type": "api_key", "credentials": {"api_token": settings.KNOWLEDGE_API_TOKEN}},
+                "rate_limit": {"requests_per_minute": 200, "requests_per_hour": 10000},
+                "timeout_ms": 8000,
+                "retry_config": {"max_attempts": 2, "backoff_factor": 1.5},
             }
-        })
+        )
 
         logger.info("MCP connections initialized", connection_count=len(self.connections))
 
@@ -119,8 +99,8 @@ class MCPGatewayService:
             headers={
                 "Content-Type": "application/json",
                 "User-Agent": "CustomerSupportSystem/1.0",
-                "X-Client-Version": "1.0.0"
-            }
+                "X-Client-Version": "1.0.0",
+            },
         )
 
         # レート制限カウンターの初期化
@@ -153,9 +133,7 @@ class MCPGatewayService:
 
             # HTTPリクエスト実行（リトライ付き）
             http_client = self.http_clients[connection_id]
-            response = await self._execute_http_request(
-                http_client, request, connection, auth_headers
-            )
+            response = await self._execute_http_request(http_client, request, connection, auth_headers)
 
             # レスポンス構築
             mcp_response = MCPResponse(
@@ -165,8 +143,8 @@ class MCPGatewayService:
                     "connection_id": connection_id,
                     "response_time_ms": int((time.time() - start_time) * 1000),
                     "cached": False,
-                    "timestamp": datetime.utcnow().isoformat()
-                }
+                    "timestamp": datetime.utcnow().isoformat(),
+                },
             )
 
             # レスポンスキャッシュ（GETリクエストのみ）
@@ -180,7 +158,7 @@ class MCPGatewayService:
                 "MCP request successful",
                 connection_id=connection_id,
                 resource=request.resource,
-                response_time_ms=mcp_response.metadata["response_time_ms"]
+                response_time_ms=mcp_response.metadata["response_time_ms"],
             )
 
             return mcp_response
@@ -188,17 +166,13 @@ class MCPGatewayService:
         except Exception as e:
             error_response = MCPResponse(
                 success=False,
-                error={
-                    "code": getattr(e, "code", "MCP_REQUEST_FAILED"),
-                    "message": str(e),
-                    "details": {}
-                },
+                error={"code": getattr(e, "code", "MCP_REQUEST_FAILED"), "message": str(e), "details": {}},
                 metadata={
                     "connection_id": connection_id,
                     "response_time_ms": int((time.time() - start_time) * 1000),
                     "cached": False,
-                    "timestamp": datetime.utcnow().isoformat()
-                }
+                    "timestamp": datetime.utcnow().isoformat(),
+                },
             )
 
             logger.error(
@@ -206,7 +180,7 @@ class MCPGatewayService:
                 connection_id=connection_id,
                 resource=request.resource if hasattr(request, "resource") else "unknown",
                 error=str(e),
-                response_time_ms=error_response.metadata["response_time_ms"]
+                response_time_ms=error_response.metadata["response_time_ms"],
             )
 
             return error_response
@@ -230,6 +204,7 @@ class MCPGatewayService:
             username = credentials.get("username", "")
             password = credentials.get("password", "")
             import base64
+
             encoded = base64.b64encode(f"{username}:{password}".encode()).decode()
             return {"Authorization": f"Basic {encoded}"}
 
@@ -258,8 +233,8 @@ class MCPGatewayService:
                 data={
                     "grant_type": "client_credentials",
                     "client_id": credentials.get("client_id", ""),
-                    "client_secret": credentials.get("client_secret", "")
-                }
+                    "client_secret": credentials.get("client_secret", ""),
+                },
             )
             response.raise_for_status()
             token_data = response.json()
@@ -268,10 +243,7 @@ class MCPGatewayService:
         expires_in = token_data.get("expires_in", 3600)
 
         # トークンをキャッシュ（有効期限の90%でキャッシュ）
-        self.oauth_token_cache[connection_id] = {
-            "token": access_token,
-            "expires_at": time.time() + (expires_in * 0.9)
-        }
+        self.oauth_token_cache[connection_id] = {"token": access_token, "expires_at": time.time() + (expires_in * 0.9)}
 
         return access_token
 
@@ -300,11 +272,7 @@ class MCPGatewayService:
             counter.count += 1
 
     async def _execute_http_request(
-        self,
-        http_client: AsyncClient,
-        request: MCPRequest,
-        connection: MCPConnection,
-        auth_headers: Dict[str, str]
+        self, http_client: AsyncClient, request: MCPRequest, connection: MCPConnection, auth_headers: Dict[str, str]
     ) -> Response:
         """HTTPリクエスト実行（リトライ付き）"""
         retry_config = connection.retry_config
@@ -322,27 +290,25 @@ class MCPGatewayService:
                         request.resource,
                         params=request.parameters,
                         headers=headers,
-                        timeout=request.timeout or connection.timeout_ms / 1000
+                        timeout=request.timeout or connection.timeout_ms / 1000,
                     )
                 elif request.method == "POST":
                     response = await http_client.post(
                         request.resource,
                         json=request.parameters,
                         headers=headers,
-                        timeout=request.timeout or connection.timeout_ms / 1000
+                        timeout=request.timeout or connection.timeout_ms / 1000,
                     )
                 elif request.method == "PUT":
                     response = await http_client.put(
                         request.resource,
                         json=request.parameters,
                         headers=headers,
-                        timeout=request.timeout or connection.timeout_ms / 1000
+                        timeout=request.timeout or connection.timeout_ms / 1000,
                     )
                 elif request.method == "DELETE":
                     response = await http_client.delete(
-                        request.resource,
-                        headers=headers,
-                        timeout=request.timeout or connection.timeout_ms / 1000
+                        request.resource, headers=headers, timeout=request.timeout or connection.timeout_ms / 1000
                     )
                 else:
                     raise ValueError(f"Unsupported HTTP method: {request.method}")
@@ -362,7 +328,7 @@ class MCPGatewayService:
                         connection_id=connection.id,
                         attempt=attempt,
                         delay_ms=int(delay * 1000),
-                        error=str(e)
+                        error=str(e),
                     )
 
         raise last_error or Exception("Max retry attempts exceeded")
@@ -396,8 +362,7 @@ class MCPGatewayService:
         for connection_id in self.connections.keys():
             try:
                 response = await self.execute_request(
-                    connection_id,
-                    MCPRequest(method="GET", resource="/health", timeout=5)
+                    connection_id, MCPRequest(method="GET", resource="/health", timeout=5)
                 )
                 results[connection_id] = response.success
             except Exception:
@@ -416,7 +381,7 @@ class MCPGatewayService:
                 "endpoint": connection.endpoint,
                 "rate_limit": connection.rate_limit,
                 "current_requests": counter.count if counter else 0,
-                "reset_time": counter.reset_time if counter else None
+                "reset_time": counter.reset_time if counter else None,
             }
 
         return stats

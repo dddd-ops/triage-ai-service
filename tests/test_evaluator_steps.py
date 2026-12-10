@@ -2,6 +2,7 @@
 案内だけで足りる問合せ（電話番号の案内など）でも「steps が無い」が致命×修正可能になり再試行が走っていた。
 手順が必須なのは、分類が how_to（使い方）・tech_trouble（技術トラブル）のときだけ。
 それ以外の分類と、分類が未実行のときは必須にしない。"""
+
 import asyncio
 from datetime import datetime
 
@@ -9,20 +10,27 @@ import pytest
 
 from app.agents.quality_evaluator_agent import QualityEvaluatorAgent
 from app.core.quality_config import QUALITY_THRESHOLDS
-from app.models.agent_schemas import TaskResult, QualityCriteria
+from app.models.agent_schemas import QualityCriteria, TaskResult
 
 
 def _eval(result: dict, category):
     meta = {"task_type": "response_generation", "ticket_content": "教えてください"}
     if category is not None:
         meta["analysis_results"] = {"classification": {"category": category, "confidence": 0.9}}
-    tr = TaskResult(task_id="t", success=True, result=result, execution_time_ms=1,
-                    timestamp=datetime.utcnow(), metadata=meta)
-    return asyncio.run(QualityEvaluatorAgent(openai_service=None).evaluate_result(
-        tr, QualityCriteria(), "response_generation"))
+    tr = TaskResult(
+        task_id="t", success=True, result=result, execution_time_ms=1, timestamp=datetime.utcnow(), metadata=meta
+    )
+    return asyncio.run(
+        QualityEvaluatorAgent(openai_service=None).evaluate_result(tr, QualityCriteria(), "response_generation")
+    )
 
 
-NO_STEPS = {"response": "サポート窓口の受付時間は平日9時から18時です。" * 5, "steps": [], "confidence": 0.9, "sources": []}
+NO_STEPS = {
+    "response": "サポート窓口の受付時間は平日9時から18時です。" * 5,
+    "steps": [],
+    "confidence": 0.9,
+    "sources": [],
+}
 
 
 def _steps_issue(ev):

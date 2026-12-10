@@ -1,21 +1,27 @@
 """評価エージェントが返す Evaluation の形の検証。
 LLMを呼ばない経路（構造チェックのみで完結するケース）で確認する。"""
+
 import asyncio
 from datetime import datetime
+
 from app.agents.quality_evaluator_agent import QualityEvaluatorAgent
-from app.models.agent_schemas import TaskResult, QualityCriteria
+from app.models.agent_schemas import QualityCriteria, TaskResult
 
 
 def _task_result(result: dict) -> TaskResult:
-    return TaskResult(task_id="t", success=True, result=result,
-                      execution_time_ms=1, timestamp=datetime.utcnow(),
-                      metadata={"task_type": "classification"})
+    return TaskResult(
+        task_id="t",
+        success=True,
+        result=result,
+        execution_time_ms=1,
+        timestamp=datetime.utcnow(),
+        metadata={"task_type": "classification"},
+    )
 
 
 def _eval(result: dict):
     agent = QualityEvaluatorAgent(openai_service=None)  # 構造チェックのみの経路
-    return asyncio.run(agent.evaluate_result(
-        _task_result(result), QualityCriteria(), "classification"))
+    return asyncio.run(agent.evaluate_result(_task_result(result), QualityCriteria(), "classification"))
 
 
 def test_無効カテゴリは致命かつ修正可能():

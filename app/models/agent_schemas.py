@@ -1,10 +1,12 @@
-from pydantic import BaseModel, ConfigDict
-from typing import Literal, Dict, Any, Optional, List
 from datetime import datetime
+from typing import Any, Dict, List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict
 
 
 class Task(BaseModel):
     """タスク定義"""
+
     id: str
     type: Literal["classification", "sentiment", "urgency", "similar_tickets", "response_generation", "comprehensive"]
     ticket_id: int
@@ -18,6 +20,7 @@ class Task(BaseModel):
 
 class TaskResult(BaseModel):
     """タスク実行結果"""
+
     # model_used という項目名が pydantic の予約接頭辞（model_）に当たるため、警告を止める宣言
     model_config = ConfigDict(protected_namespaces=())
 
@@ -34,6 +37,7 @@ class TaskResult(BaseModel):
 
 class QualityCriteria(BaseModel):
     """品質評価基準"""
+
     min_confidence: float = 0.7
     require_reasoning: bool = True
     check_consistency: bool = True
@@ -42,6 +46,7 @@ class QualityCriteria(BaseModel):
 
 class Issue(BaseModel):
     """評価の指摘1件。severityとfixableの線引きは 合否再設計_仕様.html の表が正"""
+
     message: str
     severity: Literal["critical", "minor"]
     fixable: bool = False  # 再試行で直る見込みがあるか（形式ミス・無効値のみTrue）
@@ -51,19 +56,21 @@ class Evaluation(BaseModel):
     """品質評価結果（2026-09-02 合否再設計）
     verdict: ok=そのまま渡せる / ok_with_notes=品質注記付きで渡す（「出さない」は無い）
     passed/issues は旧インターフェース互換のため残す。score は廃止（常にNone）"""
+
     verdict: Literal["ok", "ok_with_notes"] = "ok"
     critical_issues: List[Issue] = []
     minor_issues: List[Issue] = []
     retryable: bool = False
-    passed: bool = True          # verdict == "ok" を設定する（互換用）
+    passed: bool = True  # verdict == "ok" を設定する（互換用）
     score: Optional[float] = None  # 廃止。根拠のない数値を持たない
-    issues: List[str] = []       # 互換用: critical+minor の message を並べる
+    issues: List[str] = []  # 互換用: critical+minor の message を並べる
     feedback: Optional[str] = None
     suggestions: List[str] = []
 
 
 class AgentFeedback(BaseModel):
     """エージェント間のフィードバック"""
+
     from_agent: str  # "quality_evaluator"
     to_agent: str  # "task_executor"
     task_id: str
@@ -75,6 +82,7 @@ class AgentFeedback(BaseModel):
 
 class AgentExecutionLog(BaseModel):
     """エージェント実行ログ"""
+
     agent_name: str
     task_id: str
     execution_id: str

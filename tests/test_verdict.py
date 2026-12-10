@@ -1,4 +1,5 @@
 """合否判定の単体テスト。LLM不要の純粋ロジックのみを検証する。"""
+
 from app.core.verdict import decide_verdict
 from app.models.agent_schemas import Issue
 

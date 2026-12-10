@@ -3,15 +3,13 @@ LangChain Service - LangChain統合サービス
 既存のOpenAIServiceを段階的にLangChainに移行
 """
 
-import json
-from typing import Dict, Any, Optional, List
-from loguru import logger
+from typing import Any, Dict, List, Optional
 
-from langchain_openai import ChatOpenAI
-from langchain_core.messages import HumanMessage, SystemMessage, BaseMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.output_parsers import JsonOutputParser, StrOutputParser
-from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-from langchain_core.runnables import RunnablePassthrough
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_openai import ChatOpenAI
+from loguru import logger
 
 from app.core.config import settings
 from app.core.quality_config import OPENAI_CONFIG
@@ -30,9 +28,12 @@ class LangChainService:
         # LangChainトレーシングの設定（V2を使用、または無効化）
         # 古いV1トレーサーを無効化するため、明示的にV2を設定
         import os
+
         # LANGCHAIN_TRACING_V2が設定されていない場合、falseに設定
         langchain_tracing_v2_raw = os.getenv("LANGCHAIN_TRACING_V2", "false")
-        langchain_tracing_v2 = langchain_tracing_v2_raw.strip().split("#")[0].strip().lower() if langchain_tracing_v2_raw else "false"
+        langchain_tracing_v2 = (
+            langchain_tracing_v2_raw.strip().split("#")[0].strip().lower() if langchain_tracing_v2_raw else "false"
+        )
         if not langchain_tracing_v2 or langchain_tracing_v2 == "":
             os.environ["LANGCHAIN_TRACING_V2"] = "false"
         else:
@@ -41,7 +42,9 @@ class LangChainService:
         # 古いLANGCHAIN_TRACING環境変数をクリーンアップ（V1トレーサーの検出を防ぐ）
         # コメントを除去した値を設定し、V2がfalseの場合は削除
         langchain_tracing_raw = os.getenv("LANGCHAIN_TRACING", "false")
-        langchain_tracing_clean = langchain_tracing_raw.strip().split("#")[0].strip().lower() if langchain_tracing_raw else "false"
+        langchain_tracing_clean = (
+            langchain_tracing_raw.strip().split("#")[0].strip().lower() if langchain_tracing_raw else "false"
+        )
         # V2がfalseの場合、古い環境変数を削除してV1トレーサーの検出を防ぐ
         if langchain_tracing_v2 == "false":
             if "LANGCHAIN_TRACING" in os.environ:
@@ -67,14 +70,11 @@ class LangChainService:
             max_tokens=max_tokens if max_tokens is not None else self.config["max_tokens"],
             api_key=settings.OPENAI_API_KEY,
             timeout=self.config["timeout"],
-            max_retries=self.config["max_retries"]
+            max_retries=self.config["max_retries"],
         )
 
     async def chat_completion_json(
-        self,
-        messages: List[Dict[str, str]],
-        temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None
+        self, messages: List[Dict[str, str]], temperature: Optional[float] = None, max_tokens: Optional[int] = None
     ) -> Dict[str, Any]:
         """
         LangChainを使用したJSON modeでのChat Completion
@@ -100,6 +100,7 @@ class LangChainService:
                     langchain_messages.append(HumanMessage(content=content))
                 elif role == "assistant":
                     from langchain_core.messages import AIMessage
+
                     langchain_messages.append(AIMessage(content=content))
 
             # 一時的なLLMインスタンス（パラメータが指定された場合）
@@ -132,10 +133,7 @@ class LangChainService:
             raise
 
     async def chat_completion(
-        self,
-        messages: List[Dict[str, str]],
-        temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None
+        self, messages: List[Dict[str, str]], temperature: Optional[float] = None, max_tokens: Optional[int] = None
     ) -> Dict[str, Any]:
         """
         LangChainを使用した通常のChat Completion
@@ -161,6 +159,7 @@ class LangChainService:
                     langchain_messages.append(HumanMessage(content=content))
                 elif role == "assistant":
                     from langchain_core.messages import AIMessage
+
                     langchain_messages.append(AIMessage(content=content))
 
             # 一時的なLLMインスタンス（パラメータが指定された場合）
@@ -180,11 +179,7 @@ class LangChainService:
             self.logger.error("LangChain chat completion failed", error=str(e))
             raise
 
-    def create_prompt_template(
-        self,
-        system_template: str,
-        human_template: str
-    ) -> ChatPromptTemplate:
+    def create_prompt_template(self, system_template: str, human_template: str) -> ChatPromptTemplate:
         """
         プロンプトテンプレートの作成
 
@@ -195,16 +190,9 @@ class LangChainService:
         Returns:
             ChatPromptTemplate
         """
-        return ChatPromptTemplate.from_messages([
-            ("system", system_template),
-            ("human", human_template)
-        ])
+        return ChatPromptTemplate.from_messages([("system", system_template), ("human", human_template)])
 
-    def create_chain(
-        self,
-        prompt_template: ChatPromptTemplate,
-        output_parser: Optional[Any] = None
-    ) -> Any:
+    def create_chain(self, prompt_template: ChatPromptTemplate, output_parser: Optional[Any] = None) -> Any:
         """
         チェーンの作成
 
@@ -227,7 +215,7 @@ class LangChainService:
         input_variables: Dict[str, Any],
         output_parser: Optional[Any] = None,
         temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None
+        max_tokens: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         プロンプトテンプレートを使用してチェーンを実行
@@ -262,6 +250,7 @@ class LangChainService:
 
         except Exception as e:
             import traceback
+
             error_details = traceback.format_exc()
             self.logger.error(f"LangChain chain invocation failed: {str(e)}\n{error_details}")
             raise

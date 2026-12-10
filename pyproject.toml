@@ -1,0 +1,32 @@
+# ai-service のツール設定（2026-12-10 第3期-0 で追加）
+# ここにあるのは lint・整形（ruff）の設定だけ。依存は requirements*.txt、テストは pytest.ini に従う。
+
+[tool.ruff]
+# 対象は app・tests・scripts と直下の py。旧システムの md 置き場と .venv は見ない。
+extend-exclude = ["_旧ドキュメント参考", ".venv", "__pycache__"]
+line-length = 120
+target-version = "py311"   # Dockerfile の python:3.11-slim に合わせる（手元の .venv は 3.12）
+
+[tool.ruff.lint]
+# 規則は「文法と未使用（E・W・F）」「import の並び（I）」「よくある誤り（B）」の最小セット。
+# 型注釈の書き換え（UP 系）など振る舞いに触れうる規則は入れない（AGENTS.md 3章）。
+select = ["E", "W", "F", "I", "B"]
+ignore = [
+  # 行長 120 超の既存行（2026-12-10 時点で 105 行。多くは日本語の説明コメントと長い文字列）は
+  # 機能コードを触らない方針で据え置き。新しく書く行は 120 以内に収める（AGENTS.md 3章）。
+  # 既存分を解消したらこの行を消して有効化する（AI学習_バックログ 疑問シート参照）。
+  "E501",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI の依存注入 `orchestrator = Depends(get_orchestrator)` は引数既定値に関数呼び出しを書く公式の型。
+"app/routers/*.py" = ["B008"]
+# 手動確認スクリプトは sys.path を触ってから import する構造のため、import 位置の規則を外す。
+"test_manual.py" = ["E402"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.ruff.format]
+quote-style = "double"
+line-ending = "auto"       # 作業ツリーは CRLF（git の autocrlf=true）。ファイルごとの改行を保つ

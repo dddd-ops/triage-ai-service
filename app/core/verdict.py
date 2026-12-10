@@ -2,7 +2,9 @@
 LLMや評価エージェントに依存させないことで、単体テストと説明責任を成立させる。
 ルールの根拠: 02_要件定義/合否再設計_仕様.html
 """
+
 from typing import List, Tuple
+
 from app.models.agent_schemas import Issue
 
 RETRY_LIMIT = 1  # 再試行は1回まで（直らない再試行はコスト3倍の空回り・実測済み）

@@ -25,7 +25,6 @@ from loguru import logger
 
 from app.core.config import settings
 
-
 # 指示文の末尾に足す1行。OpenAI 側は JSON モードで形式を強制しているので、その代わり
 JSON_ONLY_INSTRUCTION = "Respond with the JSON object only. No prose before or after it, and no code fences."
 
@@ -33,6 +32,7 @@ JSON_ONLY_INSTRUCTION = "Respond with the JSON object only. No prose before or a
 @dataclass
 class BedrockReply:
     """1回の呼び出しの結果。data が本体、usage と model は費用と比較表の記録用"""
+
     data: Dict[str, Any]
     usage: Dict[str, int] = field(default_factory=dict)
     model: str = ""
@@ -95,7 +95,7 @@ def parse_json_block(text: str) -> Dict[str, Any]:
     end = candidate.rfind("}")
     if start == -1 or end == -1 or end <= start:
         raise ValueError(f"応答に JSON オブジェクトが見つかりません: {text[:200]!r}")
-    parsed = _loads_tolerant(candidate[start:end + 1])
+    parsed = _loads_tolerant(candidate[start : end + 1])
     if not isinstance(parsed, dict):
         raise ValueError(f"応答の JSON がオブジェクトではありません: {text[:200]!r}")
     return parsed
@@ -171,9 +171,7 @@ class BedrockService:
         if getattr(response, "stop_reason", None) == "refusal":
             raise RuntimeError(f"{self.label}（Claude）が応答を拒否しました（stop_reason=refusal）")
 
-        text = "".join(
-            getattr(block, "text", "") for block in response.content if getattr(block, "type", "") == "text"
-        )
+        text = "".join(getattr(block, "text", "") for block in response.content if getattr(block, "type", "") == "text")
         usage_obj = getattr(response, "usage", None)
         usage = {
             "input_tokens": int(getattr(usage_obj, "input_tokens", 0) or 0),

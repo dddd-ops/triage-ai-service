@@ -3,8 +3,10 @@
 """
 
 import json
-from typing import Dict, Any, List
-from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from typing import Any, Dict, List
+
+from langchain_core.prompts import ChatPromptTemplate
+
 from app.core.quality_config import CLASSIFICATION_EXAMPLES, QUALITY_THRESHOLDS
 
 
@@ -18,10 +20,12 @@ class ClassificationPromptTemplate:
         categories_str = ", ".join(valid_categories)
 
         # Few-shot examplesを構築
-        examples_text = "\n\n".join([
-            f"Example {i+1}:\nInput: {ex['input']['title']} - {ex['input']['content']}\nOutput: {json.dumps(ex['output'], ensure_ascii=False)}"
-            for i, ex in enumerate(CLASSIFICATION_EXAMPLES)
-        ])
+        examples_text = "\n\n".join(
+            [
+                f"Example {i + 1}:\nInput: {ex['input']['title']} - {ex['input']['content']}\nOutput: {json.dumps(ex['output'], ensure_ascii=False)}"
+                for i, ex in enumerate(CLASSIFICATION_EXAMPLES)
+            ]
+        )
         # LangChainのテンプレートは波括弧を変数記号として解釈するため、
         # 例文中のJSONに含まれる波括弧は二重にしてエスケープする
         examples_text = examples_text.replace("{", "{{").replace("}", "}}")
@@ -64,10 +68,7 @@ Content: {ticket_content}
 
 {context_info}"""
 
-        return ChatPromptTemplate.from_messages([
-            ("system", system_template),
-            ("human", human_template)
-        ])
+        return ChatPromptTemplate.from_messages([("system", system_template), ("human", human_template)])
 
     @staticmethod
     def format_context(context: Dict[str, Any]) -> str:
@@ -138,10 +139,7 @@ Content: {ticket_content}
 
 {context_info}"""
 
-        return ChatPromptTemplate.from_messages([
-            ("system", system_template),
-            ("human", human_template)
-        ])
+        return ChatPromptTemplate.from_messages([("system", system_template), ("human", human_template)])
 
     @staticmethod
     def format_context(context: Dict[str, Any]) -> str:
@@ -198,10 +196,7 @@ Content: {ticket_content}
 
 {context_info}"""
 
-        return ChatPromptTemplate.from_messages([
-            ("system", system_template),
-            ("human", human_template)
-        ])
+        return ChatPromptTemplate.from_messages([("system", system_template), ("human", human_template)])
 
     @staticmethod
     def format_context(context: Dict[str, Any]) -> str:
@@ -231,27 +226,44 @@ def build_evidence(context: Dict[str, Any]) -> tuple[str, List[Dict[str, Any]]]:
     lines: List[str] = []
     sources: List[Dict[str, Any]] = []
 
-    for t in (context.get("similar_tickets") or []):
+    for t in context.get("similar_tickets") or []:
         sim = float(t.get("similarity_score", t.get("similarity", 0.0)) or 0.0)
         text = f"{t.get('title', '')}\n{t.get('content', '')}\n{t.get('resolution_summary') or ''}"
         lines.append(f"[{t.get('id')}] 類似度{sim:.2f} 過去チケット「{t.get('title', '')}」")
         lines.append(f"  問合せ: {t.get('content', '')}")
         if t.get("resolution_summary"):
             lines.append(f"  当時の解決: {t['resolution_summary']}")
-        sources.append({"id": t.get("id"), "kind": "ticket", "title": t.get("title", ""),
-                        "similarity": round(sim, 3), "text": text})
+        sources.append(
+            {
+                "id": t.get("id"),
+                "kind": "ticket",
+                "title": t.get("title", ""),
+                "similarity": round(sim, 3),
+                "text": text,
+            }
+        )
 
     knowledge = context.get("knowledge_context") or {}
-    for a in (knowledge.get("relevant_articles") or []):
+    for a in knowledge.get("relevant_articles") or []:
         sim = float(a.get("similarity", a.get("relevance_score", 0.0)) or 0.0)
         text = f"{a.get('title', '')}\n{a.get('content', '')}"
         lines.append(f"[{a.get('id')}] 類似度{sim:.2f} ナレッジ「{a.get('title', '')}」")
         lines.append("  " + str(a.get("content", "")).replace("\n", "\n  "))
-        sources.append({"id": a.get("id"), "kind": "article", "title": a.get("title", ""),
-                        "similarity": round(sim, 3), "text": text})
+        sources.append(
+            {
+                "id": a.get("id"),
+                "kind": "article",
+                "title": a.get("title", ""),
+                "similarity": round(sim, 3),
+                "text": text,
+            }
+        )
 
     if not sources:
-        return ("参考にできる根拠はありません。一般的な案内にとどめ、具体的な連絡先・金額・日付は書かないでください。", [])
+        return (
+            "参考にできる根拠はありません。一般的な案内にとどめ、具体的な連絡先・金額・日付は書かないでください。",
+            [],
+        )
     return ("参考にできる根拠（類似度が高い順）:\n" + "\n".join(lines), sources)
 
 
@@ -293,10 +305,7 @@ Return a JSON object with the following structure:
 
 {context_info}"""
 
-        return ChatPromptTemplate.from_messages([
-            ("system", system_template),
-            ("human", human_template)
-        ])
+        return ChatPromptTemplate.from_messages([("system", system_template), ("human", human_template)])
 
     @staticmethod
     def format_context(context: Dict[str, Any]) -> str:

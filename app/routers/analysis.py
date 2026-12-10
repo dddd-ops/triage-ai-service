@@ -1,12 +1,11 @@
-from fastapi import APIRouter, HTTPException, Depends
-from app.models.schemas import AnalysisRequest, AnalysisResult
-from app.services.openai_service import OpenAIService
-from app.services.mcp_gateway_service import MCPGatewayService
-from app.services.context_enrichment_service import ContextEnrichmentService
-from app.agents.orchestrator import AgentOrchestrator
+from fastapi import APIRouter, Depends, HTTPException
 from loguru import logger
-import uuid
 
+from app.agents.orchestrator import AgentOrchestrator
+from app.models.schemas import AnalysisRequest, AnalysisResult
+from app.services.context_enrichment_service import ContextEnrichmentService
+from app.services.mcp_gateway_service import MCPGatewayService
+from app.services.openai_service import OpenAIService
 
 router = APIRouter()
 
@@ -18,16 +17,13 @@ def get_orchestrator() -> AgentOrchestrator:
     context_enrichment = ContextEnrichmentService(mcp_gateway)
 
     return AgentOrchestrator(
-        openai_service=openai_service,
-        mcp_gateway=mcp_gateway,
-        context_enrichment=context_enrichment
+        openai_service=openai_service, mcp_gateway=mcp_gateway, context_enrichment=context_enrichment
     )
 
 
 @router.post("/analysis", response_model=AnalysisResult)
 async def run_analysis(
-    payload: AnalysisRequest,
-    orchestrator: AgentOrchestrator = Depends(get_orchestrator)
+    payload: AnalysisRequest, orchestrator: AgentOrchestrator = Depends(get_orchestrator)
 ) -> AnalysisResult:
     """
     AI分析実行（自律型AIエージェントシステム使用）
@@ -47,7 +43,7 @@ async def run_analysis(
             analysis_types=payload.analysis_types,
             category=None,
             priority="medium",
-            max_retries=3
+            max_retries=3,
         )
 
         # 結果をAnalysisResult形式に変換
@@ -58,23 +54,18 @@ async def run_analysis(
                 if analysis_data.get("success"):
                     extracted_results[analysis_type] = analysis_data.get("result", {})
 
-            return AnalysisResult(
-                job_id=result["orchestration_id"],
-                status="completed",
-                results=extracted_results
-            )
+            return AnalysisResult(job_id=result["orchestration_id"], status="completed", results=extracted_results)
         else:
             raise HTTPException(status_code=500, detail=result.get("error", "Analysis failed"))
 
     except Exception as e:
         logger.exception("analysis failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/analysis/autonomous", response_model=dict)
 async def run_autonomous_analysis_detailed(
-    payload: AnalysisRequest,
-    orchestrator: AgentOrchestrator = Depends(get_orchestrator)
+    payload: AnalysisRequest, orchestrator: AgentOrchestrator = Depends(get_orchestrator)
 ) -> dict:
     """
     自律型AI分析実行（詳細結果付き）
@@ -90,19 +81,17 @@ async def run_autonomous_analysis_detailed(
             analysis_types=payload.analysis_types,
             category=None,
             priority="medium",
-            max_retries=3
+            max_retries=3,
         )
 
         return result
 
     except Exception as e:
         logger.exception("autonomous analysis failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/analysis/stats")
-async def get_analysis_stats(
-    orchestrator: AgentOrchestrator = Depends(get_orchestrator)
-) -> dict:
+async def get_analysis_stats(orchestrator: AgentOrchestrator = Depends(get_orchestrator)) -> dict:
     """エージェント実行統計を取得"""
     return orchestrator.get_execution_stats()
