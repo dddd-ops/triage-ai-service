@@ -65,6 +65,7 @@
 |---|---|---|---|---|---|---|---|---|
 | PYSEC-2026-161 ほか starlette 7件 | starlette 0.38.6（fastapi 0.115.0 同梱） | 0.40.0〜1.3.1 | High 扱い（個別の CVSS は未確認） | 2026-12-10 | 保留 | 2027-01-09 | 保留（期限） | multipart・StaticFiles・HTTPEndpoint・form を使っていない。JSON API のみ。版上げは No.83 |
 | PYSEC-2026-1518 ほか langchain 系 20件 | langchain 0.3.25・langchain-core 0.3.63・langchain-openai 0.2.2・langchain-text-splitters 0.3.8・langgraph 0.5.4・langgraph-checkpoint 2.1.2・langgraph-sdk 0.1.74・langsmith 0.1.147 | 各 ID の fix version | High 扱い（個別の CVSS は未確認） | 2026-12-10 | 保留 | 2027-01-09 | 保留（期限） | チェックポイントの永続化・LangSmith prompt pull・HTML 分割・画像入力を使っていない。0.3→1.x の大版上げは回帰確認とともに No.83 で |
+| PYSEC-2026-4403〜4406（4件） | orjson 3.13.0（langsmith・langgraph-sdk の依存） | 修正版なし（2026-12-11 時点、最新 3.13.0 まで影響） | High 扱い（CVSS 未公表） | 2026-12-11 | 保留 | 2027-01-10 | 保留（期限） | 初回 CI（push 後）で検出。公表が 2026-12-08〜10 で手元の監査（12-10 02時）より後。アプリは orjson を直接使わず、LLM 出力の JSON は標準 json で解析。修正版が出たら下限を固定して解消 |
 | PYSEC-2026-2270 | python-dotenv 1.0.1 | 1.2.2 | Low 扱い | 2026-12-10 | 保留 | 2027-01-09 | 保留（期限） | `set_key` は使わず `load_dotenv` の読み取りのみ |
 | bandit B324 | `app/services/retrieval_service.py` の sha1 | － | Medium（bandit は High 表示） | 2026-12-10 | 修正 | － | 完了 | 検索キャッシュの鍵で暗号用途ではないため `usedforsecurity=False` を明示。ハッシュ値は不変 |
 
