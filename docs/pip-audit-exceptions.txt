@@ -1,0 +1,44 @@
+# pip-audit の保留リスト（docs/SECURITY_POLICY.md 4章の「保留」の記録）
+# 形式： <脆弱性ID>  # <パッケージ> <現版> -> <修正版> | 期限 YYYY-MM-DD | 理由
+# CI はこのファイルの ID を --ignore-vuln に渡す。期限を過ぎた行は削除し、版上げ（AI学習_バックログ No.83）で解消する。
+# 新しい脆弱性はこのリストに無いため CI で止まる。追加するときは PM の判断と理由を書く。
+#
+# 2026-12-10 初回登録（29件）。理由は共通：第3期-0 は「機能のコードと依存を変えない」範囲で、
+# langchain 系は 0.3 → 1.x の大版上げを伴い回帰確認が要る。期限は High 相当の 30 日（2027-01-09）。
+# 利用実態：本サービスは HTTP で JSON を受ける API のみで、multipart フォーム・StaticFiles・
+# チェックポイントの永続化・LangSmith の prompt pull・HTML 分割は使っていない（2026-12-10 確認）。
+
+# starlette 0.38.6（fastapi 0.115.0 の同梱）
+PYSEC-2026-161   # starlette 0.38.6 -> 1.0.1  | 2027-01-09 | Host ヘッダ未検証。画面は localhost で使う
+PYSEC-2026-1941  # starlette 0.38.6 -> 0.47.2 | 2027-01-09 | multipart 大容量ファイル。multipart 未使用
+PYSEC-2026-1943  # starlette 0.38.6 -> 0.40.0 | 2027-01-09 | multipart 文字列パート。multipart 未使用
+PYSEC-2026-2280  # starlette 0.38.6 -> 1.1.0  | 2027-01-09 | HTTPEndpoint のメソッド名。HTTPEndpoint 未使用
+PYSEC-2026-2281  # starlette 0.38.6 -> 1.1.0  | 2027-01-09 | StaticFiles の Windows パス。StaticFiles 未使用
+PYSEC-2026-248   # starlette 0.38.6 -> 1.3.0  | 2027-01-09 | リクエストパス未検証
+PYSEC-2026-249   # starlette 0.38.6 -> 1.3.1  | 2027-01-09 | request.form() の上限。form 未使用
+
+# langchain 系（0.3 系。1.x への版上げは No.83 で回帰確認とともに）
+PYSEC-2026-2192  # langchain 0.3.25 -> 1.3.9   | 2027-01-09 | ファイルパス解決。該当コンポーネント未使用
+PYSEC-2026-2555  # langchain 0.3.25 -> 0.3.30  | 2027-01-09 | LangSmith prompt pull。未使用
+PYSEC-2026-1518  # langchain-core 0.3.63 -> 0.3.80 | 2027-01-09 | プロンプトテンプレ注入。テンプレは固定文（利用者入力は変数として渡す）
+PYSEC-2026-2193  # langchain-core 0.3.63 -> 1.2.22 | 2027-01-09 |
+PYSEC-2026-2562  # langchain-core 0.3.63 -> 1.2.11 | 2027-01-09 | 画像トークン数え上げの SSRF。画像入力なし
+PYSEC-2026-2563  # langchain-core 0.3.63 -> 0.3.84 | 2027-01-09 | f-string テンプレ検証
+PYSEC-2026-2564  # langchain-core 0.3.63 -> 0.3.85 | 2027-01-09 | 旧経路の逆直列化
+PYSEC-2026-373   # langchain-core 0.3.63 -> 0.3.81 | 2027-01-09 | dumps/loads の直列化注入。未使用
+PYSEC-2026-76    # langchain-openai 0.2.2 -> 1.1.14 | 2027-01-09 | 画像 URL のサイズ取得。画像入力なし
+PYSEC-2026-1520  # langchain-text-splitters 0.3.8 -> 0.3.9 | 2027-01-09 | HTMLSectionSplitter の XXE。未使用
+PYSEC-2026-77    # langchain-text-splitters 0.3.8 -> 1.1.2 | 2027-01-09 | HTMLHeaderTextSplitter の URL。未使用
+PYSEC-2026-83    # langgraph 0.5.4 -> 1.0.10 | 2027-01-09 | msgpack チェックポイント。永続化未使用
+PYSEC-2026-1527  # langgraph-checkpoint 2.1.2 -> 3.0.0 | 2027-01-09 | JsonPlusSerializer。永続化未使用
+PYSEC-2026-2573  # langgraph-checkpoint 2.1.2 -> 4.1.1 | 2027-01-09 | 同上
+PYSEC-2026-2574  # langgraph-checkpoint 2.1.2 -> 4.0.0 | 2027-01-09 | キャッシュ層の RCE。キャッシュ未使用
+PYSEC-2026-2194  # langgraph-sdk 0.1.74 -> 0.3.15 | 2027-01-09 | HTTP パス組み立て。SDK 未使用
+PYSEC-2026-2575  # langgraph-sdk 0.1.74 -> 0.3.15 | 2027-01-09 | 同上
+PYSEC-2026-4240  # langgraph-sdk 0.1.74 -> 0.4.4  | 2027-01-09 |
+CVE-2026-59152   # langsmith 0.1.147 -> 0.8.18 | 2027-01-09 | SDK のサーバ機能。トレーシング無効
+PYSEC-2026-2582  # langsmith 0.1.147 -> 0.8.0  | 2027-01-09 | prompt pull。未使用
+PYSEC-2026-2583  # langsmith 0.1.147 -> 0.7.31 | 2027-01-09 | 出力の秘匿制御。トレーシング無効
+
+# その他
+PYSEC-2026-2270  # python-dotenv 1.0.1 -> 1.2.2 | 2027-01-09 | set_key のシンボリックリンク追従。読み取り（load_dotenv）のみ使用

@@ -1,0 +1,59 @@
+# CI（GitHub Actions）。push と pull_request のたびに5段を順に回す。
+#   1 ruff（lint と整形の確認） 2 pytest（LLM を呼ばない単体 111件） 3 pip-audit（依存の既知脆弱性）
+#   4 bandit（Python の危ない書き方。Medium 以上） 5 gitleaks（秘密情報の文字列。履歴も見る）
+# 手元の pre-commit と同じ道具を同じ版で使う（requirements-dev.txt）。LLM は呼ばない（API キーは置かない）。
+# 対応の基準は docs/SECURITY_POLICY.md。pip-audit の保留は docs/pip-audit-exceptions.txt。
+
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: チェックアウト（gitleaks が履歴を見るため全履歴）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Python 3.12（手元の .venv と同じ）
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: 依存の導入
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: 1. ruff（lint）
+        run: python -m ruff check . --output-format github
+
+      - name: 1. ruff（整形の確認）
+        run: python -m ruff format --check .
+
+      - name: 2. pytest（単体テスト）
+        run: python -m pytest tests -q
+
+      - name: 3. pip-audit（依存の既知脆弱性。保留リストの ID は除外）
+        run: |
+          IGNORES=$(grep -v '^\s*#' docs/pip-audit-exceptions.txt | awk 'NF {print "--ignore-vuln " $1}' | tr '\n' ' ')
+          python -m pip_audit -r requirements.txt --progress-spinner off --strict $IGNORES
+
+      - name: 4. bandit（Medium 以上で失敗）
+        run: python -m bandit -r app scripts -ll -q
+
+      - name: 5. gitleaks（秘密情報の混入。履歴も走査）
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
