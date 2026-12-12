@@ -372,7 +372,7 @@ AWS サポートの回答（2026-11-06）は「上限緩和は不可、利用実
 | 74 | ルールベースのフォールバック分類の返す名前を新6区分に写像（tech_trouble／billing／feedback／other） | `task_executor_agent._fallback_classification` | `test_fallback_classification.py`（5） |
 | 75 | 感情のラベルとスコアの一貫性を規則（`SENTIMENT_LABEL_RANGES` の区間）で判定し、LLM の採点に掛けない。区間外は致命×修正可能 | `quality_evaluator_agent._evaluate_sentiment` | `test_evaluator_sentiment.py`（3） |
 
-コミットは番号ごと：`3bf0458`（74）／`350aad8`（75）／`c5db706`（72）／`702f6e6`（64）／`e792b32`（65）。単体テストは 71 → 111 件。
+コミットは番号ごと：`50391ab`（74）／`326b001`（75）／`2cbfbce`（72）／`0af0fdf`（64）／`f1766ba`（65）。単体テストは 71 → 111 件。
 
 ### 回帰（gpt-4o-mini・2026-12-02）
 
@@ -409,4 +409,8 @@ AWS サポートの回答（2026-11-06）は「上限緩和は不可、利用実
 | pytest | 111件 PASS | 111件 PASS（`.env` 無しでも PASS） |
 
 手元で全部流す：`.venv\Scripts\python.exe -m pre_commit run --all-files`（ruff・衛生8本・pytest）。pip-audit と bandit は手順書 05節のコマンド。gitleaks は Actions 側だけ（手元の exe は Windows のアプリケーション制御で止まる可能性があるため入れない）。
-GitHub の非公開リポジトリ作成・リモート登録・初回 push・ブランチ保護はユーザーが行う（手順書 03・04節）。CI の5段が緑になることは push 後に確認する。
+GitHub のリポジトリ作成・リモート登録・初回 push・ブランチ保護はユーザーが行う（手順書 03・04節）。2026-12-11 に push し、run #2 以降で CI の5段が緑。
+
+### 公開に伴う対応（2026-12-11〜12）
+
+リポジトリを公開にしたため、コミットの名義を GitHub ID（kf-555）と匿名アドレス（`<ID>+kf-555@users.noreply.github.com`）に統一し、過去の履歴も git-filter-repo で書き換えた（投稿者のメールと名前、README 本文のメールアドレス）。コミット ID は全件変わっている。GitHub 側では両アカウントの「Keep my email addresses private」「Block command line pushes that expose my email」を有効にしてある。経緯と ID の対応表は手順書 09節。
