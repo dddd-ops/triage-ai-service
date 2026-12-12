@@ -165,7 +165,7 @@ Few-shot 例文（`json.dumps` 出力）の波括弧も未エスケープだっ�
 ## 8. 開発の進め方（2026-09-05 git化・コミット前チェック導入）
 
 このフォルダは git リポジトリになっている（`git init` 済み、既定ブランチ `main`）。
-名義はこのリポジトリ限定で `Keiko Fujii / [メール]` を設定してある（PC全体の設定は変更していない）。
+名義はこのリポジトリ限定で設定してある（PC全体の設定は変更していない）。2026-12-11 にメールを GitHub の匿名アドレス（`<ID>+<ユーザー名>@users.noreply.github.com`）へ切り替え、過去の履歴も書き換えた（12章末尾）。
 GitHub への push はまだ設定していない（バックログ No.27）。
 
 ### 環境を作り直したときにやること
@@ -270,7 +270,7 @@ GitHub への push はまだ設定していない（バックログ No.27）。
 
 | 項目 | 内容 |
 |---|---|
-| アカウント | 自分の AWS アカウント（[AWS アカウントのメール]）。KnowledgeBases・Agents・Provisioned Throughput は使わない |
+| アカウント | 自分の AWS アカウント（学習用の別名アドレス。公開資料には書かない）。KnowledgeBases・Agents・Provisioned Throughput は使わない |
 | 資格情報 | IAM ユーザーのアクセスキー（`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`）。`.env` に置けば `load_dotenv` で環境変数に入り、SDK が拾う。AWS CLI の `aws configure` で `~/.aws` に置いてもよい。ルートユーザーのキーは作らない |
 | 権限 | 新エンドポイント（bedrock-mantle）の `bedrock-mantle:CreateInference`。学習用途なら管理ポリシー `AmazonBedrockFullAccess` で足りるかを先に試す（新エンドポイントの権限を含むかは**未確認**） |
 | モデルアクセス | AWS コンソール → Bedrock → Model access で Anthropic モデルを有効化。Sonnet 5・Haiku 4.5・Opus 4.8 は全顧客に開放、Opus 5 はアクセス条件あり（公式ページ「Access」節） |
@@ -372,7 +372,7 @@ AWS サポートの回答（2026-11-06）は「上限緩和は不可、利用実
 | 74 | ルールベースのフォールバック分類の返す名前を新6区分に写像（tech_trouble／billing／feedback／other） | `task_executor_agent._fallback_classification` | `test_fallback_classification.py`（5） |
 | 75 | 感情のラベルとスコアの一貫性を規則（`SENTIMENT_LABEL_RANGES` の区間）で判定し、LLM の採点に掛けない。区間外は致命×修正可能 | `quality_evaluator_agent._evaluate_sentiment` | `test_evaluator_sentiment.py`（3） |
 
-コミットは番号ごと：`c7886d1`（74）／`5421af7`（75）／`33ad1b5`（72）／`eac8215`（64）／`ff67b97`（65）。単体テストは 71 → 111 件。
+コミットは番号ごと：`3bf0458`（74）／`350aad8`（75）／`c5db706`（72）／`702f6e6`（64）／`e792b32`（65）。単体テストは 71 → 111 件。
 
 ### 回帰（gpt-4o-mini・2026-12-02）
 
