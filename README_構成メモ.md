@@ -16,6 +16,10 @@
 | POST | `/v1/analysis` | 問合せ文を分析して結果を返す（本体） |
 | POST | `/v1/analysis/autonomous` | 自己修正ループつきの詳細版 |
 | GET | `/v1/analysis/stats` | 実行ログの集計 |
+| GET | `/ui` | 担当者向けの簡易画面（静的 HTML 1枚。第3期-1・2026-12-13） |
+| POST | `/v1/analysis/{analysis_id}/decision` | 担当者の承認／差し戻しを監査ログ（jsonl）に1行残す（第3期-1） |
+
+2026-12-13（第3期-1・No.37）: `POST /v1/analysis` は要求ボディの `ticket_title` `ticket_content` `user_email` を司令塔へ渡す。未指定なら従来の固定値（Sample content）で動くため、旧来の呼び方の結果は変わらない。応答には `quality`（分析タイプごとの verdict・致命 notes・軽微 hints・retry_count）が加わった。
 
 APIドキュメントは起動後 http://127.0.0.1:8080/docs で見られる（FastAPIが自動生成）。
 
@@ -33,8 +37,9 @@ ai-service/
 │  │  └─ quality_evaluator_agent.py  ★結果を採点する評価役。欠陥の巣
 │  ├─ prompts/               LLMに渡す指示文。日本語のテンプレ
 │  ├─ models/                データの型定義（入出力の契約）
+│  ├─ static/index.html      担当者向けの簡易画面（第3期-1。/ui で配信。JS が /v1/analysis と /decision を呼ぶ）
 │  ├─ services/              外部との通信係（OpenAI / LangChain / MCP）
-│  ├─ core/                  設定・ログ。config.py が .env を読む
+│  ├─ core/                  設定・ログ。config.py が .env を読む。audit_log.py は承認／差し戻しの監査ログ（第3期-1）
 │  └─ data/                   検索対象データ（past_tickets.json / knowledge_articles.json）と埋め込みキャッシュ（9章）
 ├─ test_manual.py            手動実行テスト。実際にAPIを叩いて動作確認する
 ├─ requirements.txt          必要なライブラリ一覧
@@ -414,3 +419,19 @@ GitHub のリポジトリ作成・リモート登録・初回 push・ブラン�
 ### 公開に伴う対応（2026-12-11〜12）
 
 リポジトリを公開にしたため、コミットの名義を GitHub ID（kf-555）と匿名アドレス（`<ID>+kf-555@users.noreply.github.com`）に統一し、過去の履歴も git-filter-repo で書き換えた（投稿者のメールと名前、README 本文のメールアドレス）。コミット ID は全件変わっている。GitHub 側では両アカウントの「Keep my email addresses private」「Block command line pushes that expose my email」を有効にしてある。経緯と ID の対応表は手順書 09節。
+
+## 13. UI 簡易画面と監査ログ（2026-12-13・第3期-1・No.79・37）
+
+担当者（オペレーター・確認役の上司）が、届いた問合せ文を貼り付けて分析し、分類・緊急度・感情・根拠・回答案・評価器の注記を1画面で確認して、承認／差し戻しを記録する画面。顧客向けではなく、承認は顧客への送信ではない（AGENTS.md 1章）。第3期-2 で DB、第3期-3 でモック CRM への書き戻しに差し替える前提で、書き先を1関数に閉じ込めている。
+
+| 場所 | 役割 |
+|---|---|
+| `app/static/index.html` | 画面本体（HTML＋JS 1枚。テンプレートエンジン無し・依存追加なし）。5区画：受信した問合せ（第3期-2 までは貼り付けで代用）／AI の結果／根拠／回答案（編集可）／判定 |
+| `app/main.py` の `/ui` | `FileResponse` で上のファイルを配信するだけ |
+| `app/routers/analysis.py` | `/v1/analysis` が要求ボディの件名・本文・メールを司令塔へ渡す（No.37）。`quality` を応答に追加。`/v1/analysis/{id}/decision` が判定を受ける |
+| `app/core/audit_log.py` | `build_decision_record()` が1行分の dict を作り、`append_decision()` が jsonl に追記する。**書き先の差し替えはこの関数だけを変える** |
+| `logs/audit_log.jsonl`（`AUDIT_LOG_PATH`） | 監査ログ。git 対象外。1行＝recorded_at・analysis_id（司令塔の orchestration_id＝相関ID）・decision（approved／rejected）・reason・category_hash・response_hash（編集後の回答案の SHA-256）・edited。原文は残さない |
+| `tests/test_analysis_router.py` `tests/test_decision_and_ui.py` | 入口と判定の単体テスト（9件。司令塔は代役、LLM は呼ばない） |
+
+判定の意味：承認＝この結果（編集後の回答案を含む）を業務の判断として採用した記録。差し戻し（理由1行必須）＝AI の結果が業務上不適切だった記録で、精度改善（正解セット追加候補）の材料。再分析は「分析する」を押し直す。
+画面で防げないこと：担当者が違和感に気づかず差し戻さない、無判定で画面を閉じる。対策は致命注記の赤字表示と承認の明示クリックの2点のみ。手順書と結果表は `..\04_動作確認\動作確認_第3期_UI簡易画面_手順と結果.html`。
