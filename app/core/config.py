@@ -86,5 +86,14 @@ class Settings(BaseModel):
         os.getenv("ANTHROPIC_MODEL_ID", "claude-opus-5").strip().split("#")[0].strip() or "claude-opus-5"
     )
 
+    # 承認／差し戻しの監査ログ（第3期-1・2026-12-13）。jsonl を1行ずつ追記する。
+    # 相対パスはリポジトリ直下基準。第3期-2 で DB に移すまでの置き場（git 対象外）
+    _audit_raw = (
+        os.getenv("AUDIT_LOG_PATH", "logs/audit_log.jsonl").strip().split("#")[0].strip() or "logs/audit_log.jsonl"
+    )
+    AUDIT_LOG_PATH: str = str(
+        Path(_audit_raw) if Path(_audit_raw).is_absolute() else Path(__file__).resolve().parents[2] / _audit_raw
+    )
+
 
 settings = Settings()

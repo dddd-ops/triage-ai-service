@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>問合せトリアージAI　確認と承認</title>
+<!--
+  第3期-1 簡易画面（2026-12-13・No.79）。利用者はサポート担当者（オペレーター・確認役の上司）のみ。
+  1画面1目的：AI のトリアージ結果を確認し、承認／差し戻しを記録する。
+  上段の入力枠は「届いた問合せ文を貼り付ける欄」。DB・CRM 連携（第3期-2 以降）までのチケット選択の代用。
+  呼ぶ API：POST /v1/analysis（4タイプ）、POST /v1/analysis/{id}/decision。
+  表示方針：日本語、薄グレー文字は使わない、致命の注記は赤字。新しい判定は作らず評価器の出力をそのまま出す。
+-->
+<style>
+  :root {
+    --text: #1f2328; --sub: #3a3f47; --line: #c9ced6; --bg: #f4f6f8; --card: #ffffff;
+    --accent: #1f5fa8; --ok: #1e7b45; --warn: #a65d00; --crit: #c42b1c; --crit-bg: #fdecea; --note-bg: #fff6e5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Yu Gothic UI", "Meiryo", system-ui, sans-serif; color: var(--text); background: var(--bg); line-height: 1.6; }
+  header { background: #243447; color: #fff; padding: 12px 24px; display: flex; justify-content: space-between; align-items: baseline; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .who { font-size: 13px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 16px 24px 40px; display: grid; gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 16px 20px; }
+  .card h2 { font-size: 16px; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--accent); }
+  .card h2 small { font-weight: normal; font-size: 12px; color: var(--sub); margin-left: 8px; }
+  label { display: block; font-size: 13px; color: var(--sub); margin: 8px 0 2px; }
+  input[type=text], textarea { width: 100%; font: inherit; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 8px; }
+  textarea { min-height: 110px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .actions { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  button { font: inherit; padding: 8px 18px; border-radius: 4px; border: 1px solid transparent; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  button.approve { background: var(--ok); color: #fff; }
+  button.reject { background: #fff; color: var(--crit); border-color: var(--crit); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .status { font-size: 14px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .kv { margin: 0; }
+  .kv dt { font-size: 12px; color: var(--sub); }
+  .kv dd { margin: 0 0 8px; }
+  .big { font-size: 20px; font-weight: bold; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); margin-left: 6px; }
+  .badge.crit { color: var(--crit); border-color: var(--crit); background: var(--crit-bg); }
+  .badge.ok { color: var(--ok); border-color: var(--ok); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #eef2f7; }
+  td.num { text-align: right; white-space: nowrap; }
+  .notes { margin: 10px 0 0; padding: 10px 12px; border-radius: 4px; }
+  .notes.crit { background: var(--crit-bg); border-left: 4px solid var(--crit); color: var(--crit); font-weight: bold; }
+  .notes.hint { background: var(--note-bg); border-left: 4px solid var(--warn); color: var(--sub); }
+  .notes ul { margin: 4px 0 0; padding-left: 20px; }
+  ol.steps { margin: 4px 0; padding-left: 22px; }
+  .hidden { display: none; }
+  .done { padding: 12px; border-radius: 4px; background: #e7f4ec; border: 1px solid var(--ok); color: var(--ok); font-weight: bold; }
+  .done.rej { background: var(--crit-bg); border-color: var(--crit); color: var(--crit); }
+  .err { color: var(--crit); font-weight: bold; }
+  .muted-note { font-size: 13px; color: var(--sub); }
+</style>
+</head>
+<body>
+<header>
+  <h1>問合せトリアージAI　確認と承認</h1>
+  <span class="who">サポート担当者用（結果の確認と判定の記録。顧客への送信は行わない）</span>
+</header>
+<main>
+
+  <section class="card" id="input-card">
+    <h2>1. 受信した問合せ<small>第3期-2 までは貼り付けで代用（DB・CRM 連携後はチケット選択に置き換える）</small></h2>
+    <div class="row">
+      <div><label for="title">件名（任意）</label><input type="text" id="title" placeholder="例：ログインできない"></div>
+      <div><label for="email">顧客メール（任意）</label><input type="text" id="email" placeholder="例：user@example.com"></div>
+    </div>
+    <label for="content">問合せ本文（必須）</label>
+    <textarea id="content" placeholder="届いた問合せ文をここに貼り付ける"></textarea>
+    <div class="actions">
+      <button class="primary" id="analyze">分析する</button>
+      <span class="status" id="status"></span>
+    </div>
+    <p class="muted-note">分析には 20〜60 秒かかります（分類・緊急度・感情・回答案の4つを順に実行し、評価器が確認します）。やり直すときは「分析する」を再度押します。</p>
+  </section>
+
+  <section class="card hidden" id="result-card">
+    <h2>2. AI のトリアージ結果<small id="meta"></small></h2>
+    <div class="grid3">
+      <dl class="kv">
+        <dt>分類</dt><dd><span class="big" id="r-category">-</span><span id="r-class-badge"></span></dd>
+        <dt>確信度（モデルの自己申告・参考値）</dt><dd id="r-confidence">-</dd>
+        <dt>分類の根拠</dt><dd id="r-reasoning">-</dd>
+      </dl>
+      <dl class="kv">
+        <dt>緊急度</dt><dd><span class="big" id="r-urgency">-</span><span id="r-urg-badge"></span></dd>
+        <dt>判断経路</dt><dd id="r-factors">-</dd>
+        <dt>業務への影響</dt><dd id="r-impact">-</dd>
+      </dl>
+      <dl class="kv">
+        <dt>感情</dt><dd><span class="big" id="r-sentiment">-</span><span id="r-sent-badge"></span></dd>
+        <dt>スコア（-1 〜 +1）</dt><dd id="r-sent-score">-</dd>
+        <dt>困りごと</dt><dd id="r-concerns">-</dd>
+      </dl>
+    </div>
+    <div id="notes-class"></div>
+  </section>
+
+  <section class="card hidden" id="evidence-card">
+    <h2>3. 根拠<small>類似チケットとナレッジ記事（類似度が高い順。回答案はこれだけを根拠に作られる）</small></h2>
+    <table>
+      <thead><tr><th>種別</th><th>ID</th><th>類似度</th><th>タイトル</th><th>内容の抜粋</th></tr></thead>
+      <tbody id="evidence-body"></tbody>
+    </table>
+    <p class="muted-note" id="evidence-empty"></p>
+  </section>
+
+  <section class="card hidden" id="response-card">
+    <h2>4. 回答案<small id="resp-meta"></small><span id="resp-badge"></span></h2>
+    <div id="notes-resp"></div>
+    <label for="response-text">回答本文（必要に応じて編集してから承認する。編集の有無は記録に残る）</label>
+    <textarea id="response-text" style="min-height:160px"></textarea>
+    <div class="row">
+      <div><dt class="muted-note">対応手順</dt><ol class="steps" id="r-steps"></ol></div>
+      <div><dt class="muted-note">次の行動</dt><ul class="steps" id="r-next"></ul></div>
+    </div>
+  </section>
+
+  <section class="card hidden" id="decision-card">
+    <h2>5. 判定<small>承認＝この結果を業務の判断として採用した記録（顧客への送信ではない）。差し戻し＝AI の結果が不適切だった記録（理由必須。再分析は「分析する」を押し直す）</small></h2>
+    <label for="reason">差し戻しの理由（差し戻すときは必須・1行）</label>
+    <input type="text" id="reason" placeholder="例：分類が誤り。請求ではなく契約変更の問合せ">
+    <div class="actions">
+      <button class="approve" id="approve">承認</button>
+      <button class="reject" id="reject">差し戻し</button>
+      <span class="status" id="decision-status"></span>
+    </div>
+    <div id="decision-done" class="hidden"></div>
+  </section>
+
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const TYPES = ["classification", "urgency", "sentiment", "response_generation"];
+  const JP = {
+    category: { tech_trouble: "技術トラブル", billing: "請求", account_procedure: "アカウント手続き", how_to: "使い方",
+                feedback: "要望", other: "その他" },
+    urgency: { low: "低", medium: "中", high: "高", critical: "最優先" },
+    sentiment: { very_negative: "とても否定的", negative: "否定的", neutral: "中立", positive: "肯定的", very_positive: "とても肯定的" },
+    verdict: { ok: "問題なし", ok_with_notes: "注記付き" }
+  };
+  let current = null;   // {job_id, results, quality, originalResponse}
+
+  function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+  function jp(map, v) { return v ? `${map[v] || v}（${v}）` : "-"; }
+  function badge(q) {
+    if (!q) return "";
+    const crit = (q.notes || []).length > 0;
+    const cls = crit ? "crit" : "ok";
+    const retry = q.retry_count ? `・再試行${q.retry_count}回` : "";
+    return `<span class="badge ${cls}">${JP.verdict[q.verdict] || q.verdict || "-"}${retry}</span>`;
+  }
+  function notesHtml(q) {
+    if (!q) return "";
+    let h = "";
+    if ((q.notes || []).length) h += `<div class="notes crit">評価器の致命の注記（担当者が必ず確認）<ul>${q.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`;
+    if ((q.hints || []).length) h += `<div class="notes hint">軽微の参考<ul>${q.hints.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`;
+    return h;
+  }
+  function show(id, on) { $(id).classList.toggle("hidden", !on); }
+
+  async function analyze() {
+    const content = $("content").value.trim();
+    if (!content) { $("status").innerHTML = '<span class="err">問合せ本文を入力してください</span>'; return; }
+    $("analyze").disabled = true;
+    $("status").textContent = "分析中（20〜60秒）…";
+    ["result-card", "evidence-card", "response-card", "decision-card"].forEach(i => show(i, false));
+    $("decision-done").classList.add("hidden");
+    const t0 = Date.now();
+    try {
+      const res = await fetch("/v1/analysis", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ticket_id: Date.now() % 1000000, analysis_types: TYPES,
+          ticket_title: $("title").value.trim() || null,
+          ticket_content: content,
+          user_email: $("email").value.trim() || null
+        })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      const data = await res.json();
+      render(data, (Date.now() - t0) / 1000);
+      $("status").textContent = "";
+    } catch (e) {
+      $("status").innerHTML = `<span class="err">分析に失敗しました：${esc(e.message)}</span>`;
+    } finally {
+      $("analyze").disabled = false;
+    }
+  }
+
+  function render(data, sec) {
+    const r = data.results || {}, q = data.quality || {};
+    const c = r.classification || {}, u = r.urgency || {}, s = r.sentiment || {}, g = r.response_generation || {};
+    current = { job_id: data.job_id, category: c.category || "", originalResponse: g.response || "" };
+    $("meta").textContent = `analysis_id: ${data.job_id}　所要 ${sec.toFixed(1)} 秒`;
+
+    $("r-category").textContent = jp(JP.category, c.category);
+    $("r-class-badge").innerHTML = badge(q.classification);
+    $("r-confidence").textContent = c.confidence != null ? c.confidence : "-";
+    $("r-reasoning").textContent = c.reasoning || "-";
+    $("r-urgency").textContent = jp(JP.urgency, u.level);
+    $("r-urg-badge").innerHTML = badge(q.urgency);
+    $("r-factors").textContent = (u.factors || []).join(" → ") || "-";
+    $("r-impact").textContent = u.business_impact || "-";
+    $("r-sentiment").textContent = jp(JP.sentiment, s.label);
+    $("r-sent-badge").innerHTML = badge(q.sentiment);
+    $("r-sent-score").textContent = s.overall_score != null ? s.overall_score : "-";
+    $("r-concerns").textContent = (s.key_concerns || []).join("、") || "-";
+    $("notes-class").innerHTML = notesHtml(q.classification) + notesHtml(q.urgency) + notesHtml(q.sentiment);
+
+    const srcs = g.sources || [];
+    $("evidence-body").innerHTML = srcs.map(x => `<tr><td>${x.kind === "article" ? "ナレッジ記事" : "類似チケット"}</td><td>${esc(x.id)}</td><td class="num">${Number(x.similarity).toFixed(2)}</td><td>${esc(x.title)}</td><td>${esc(String(x.text || "").slice(0, 160))}</td></tr>`).join("");
+    $("evidence-empty").textContent = srcs.length ? "" : "根拠なし（類似度が閾値未満、または検索が失敗）。回答案は根拠なしで作られているため、内容の確認を強める。";
+
+    $("resp-meta").textContent = `期待トーン: ${g.expected_tone || "-"}　想定解決時間: ${g.estimated_resolution_time || "-"}`;
+    $("resp-badge").innerHTML = badge(q.response_generation);
+    $("notes-resp").innerHTML = notesHtml(q.response_generation);
+    $("response-text").value = g.response || "";
+    $("r-steps").innerHTML = (g.steps || []).map(x => `<li>${esc(x)}</li>`).join("");
+    $("r-next").innerHTML = (g.next_actions || []).map(x => `<li>${esc(x)}</li>`).join("");
+
+    ["result-card", "evidence-card", "response-card", "decision-card"].forEach(i => show(i, true));
+    $("approve").disabled = false; $("reject").disabled = false; $("reason").value = "";
+    $("decision-status").textContent = "";
+  }
+
+  async function decide(decision) {
+    if (!current) return;
+    const reason = $("reason").value.trim();
+    if (decision === "rejected" && !reason) { $("decision-status").innerHTML = '<span class="err">差し戻しには理由を1行入力してください</span>'; return; }
+    const responseText = $("response-text").value;
+    $("approve").disabled = true; $("reject").disabled = true;
+    $("decision-status").textContent = "記録中…";
+    try {
+      const res = await fetch(`/v1/analysis/${encodeURIComponent(current.job_id)}/decision`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, reason, category: current.category, response_text: responseText,
+                               edited: responseText !== current.originalResponse })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      const d = await res.json();
+      const el = $("decision-done");
+      el.className = "done" + (decision === "rejected" ? " rej" : "");
+      el.textContent = (decision === "approved" ? "承認を記録しました" : "差し戻しを記録しました")
+        + `（${d.recorded_at}・analysis_id ${d.analysis_id}・監査ログ ${d.audit_log_path}）`;
+      $("decision-status").textContent = "";
+    } catch (e) {
+      $("decision-status").innerHTML = `<span class="err">記録に失敗しました：${esc(e.message)}</span>`;
+      $("approve").disabled = false; $("reject").disabled = false;
+    }
+  }
+
+  $("analyze").addEventListener("click", analyze);
+  $("approve").addEventListener("click", () => decide("approved"));
+  $("reject").addEventListener("click", () => decide("rejected"));
+})();
+</script>
+</body>
+</html>
