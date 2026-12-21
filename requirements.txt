@@ -16,3 +16,10 @@ langsmith>=0.1.17,<0.2.0
 # Amazon Bedrock（分類の差し替え先・第2期-4）。[bedrock] で boto3/botocore も入る。
 # anthropic 1.x は httpx2 を使い、既存の httpx 0.27 と共存する
 anthropic[bedrock]==1.5.0
+
+# データ層（第3期-2・2026-12-16・No.80）。PostgreSQL のドライバ。純 Python（DLL を含まない）。
+# psycopg[binary] は同梱 DLL が Windows のアプリケーション制御に止められて読み込めなかったため pg8000 を使う。
+# scramp（認証）と asn1crypto は pg8000 が必要とする部品。版を固定して監査の対象にする。
+pg8000==1.31.8
+scramp==1.5.0
+asn1crypto==1.5.1

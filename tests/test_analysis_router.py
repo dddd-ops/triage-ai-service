@@ -9,7 +9,9 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.routers.analysis import get_orchestrator
+from app.routers.analysis import get_orchestrator, get_store
+from app.services.db_store import StoreUnavailableError
+from tests.fakes import FakeStore
 
 
 class _Orchestrator:
@@ -42,9 +44,11 @@ class _Orchestrator:
         }
 
 
-def _client():
+def _client(store=None):
     orch = _Orchestrator()
     app.dependency_overrides[get_orchestrator] = lambda: orch
+    # 2026-12-16 第3期-2: 会話ログの保存係も代役に差し替える（tests/ では DB を使わない）
+    app.dependency_overrides[get_store] = lambda: store or FakeStore()
     return TestClient(app), orch
 
 
@@ -105,3 +109,50 @@ def test_autonomous_endpoint_also_uses_body_fields():
     assert res.status_code == 200
     assert orch.calls[0]["ticket_content"] == "本文です"
     assert orch.calls[0]["ticket_title"] == "Sample Ticket"
+
+
+# ---- 2026-12-16 第3期-2（No.80）: 会話ログ ----------------------------------------
+
+
+def test_analysis_is_logged_as_one_conversation():
+    """分析1回につき会話ログが1件。件名・本文は原文、結果は応答と同じ results と quality。メールは残さない"""
+    store = FakeStore()
+    client, _ = _client(store)
+    body = client.post(
+        "/v1/analysis",
+        json={
+            "ticket_id": 1,
+            "analysis_types": ["classification"],
+            "ticket_title": "ログインできない",
+            "ticket_content": "今朝から全員ログインできません",
+            "user_email": "a@example.com",
+        },
+    ).json()
+    assert list(store.conversations) == [body["job_id"]]
+    log = store.conversations["orch-1"]
+    assert log["ticket_title"] == "ログインできない"
+    assert log["ticket_content"] == "今朝から全員ログインできません"
+    assert log["result"]["results"] == body["results"]
+    assert log["result"]["quality"] == body["quality"]
+    assert "a@example.com" not in str(log)
+
+
+def test_autonomous_endpoint_is_logged_too():
+    store = FakeStore()
+    client, _ = _client(store)
+    client.post("/v1/analysis/autonomous", json={"ticket_id": 2, "analysis_types": ["classification"]})
+    assert "orch-1" in store.conversations
+
+
+def test_analysis_returns_503_before_calling_llm_when_store_is_down():
+    """保存係に接続できないときは、司令塔（LLM）を呼ぶ前に 503 を返す（記録できない分析に費用を使わない）"""
+
+    class DownStore(FakeStore):
+        def ping(self):
+            raise StoreUnavailableError("接続できません")
+
+    for path in ("/v1/analysis", "/v1/analysis/autonomous"):
+        client, orch = _client(DownStore())
+        res = client.post(path, json={"ticket_id": 1, "analysis_types": ["classification"]})
+        assert res.status_code == 503
+        assert orch.calls == []

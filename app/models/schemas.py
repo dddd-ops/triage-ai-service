@@ -59,7 +59,7 @@ class DecisionRequest(BaseModel):
 
 
 class DecisionResult(BaseModel):
-    """判定の記録結果。audit_log_path は書き込んだ jsonl の場所（手順書で行を確認するため）"""
+    """判定の記録結果。audit_log_path は書き先の表示（第3期-2 から db:audit_decisions。項目は互換のため残す）"""
 
     analysis_id: str
     decision: Literal["approved", "rejected"]

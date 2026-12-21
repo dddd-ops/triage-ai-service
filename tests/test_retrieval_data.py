@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app.core.quality_config import QUALITY_THRESHOLDS
 
-DATA = Path(__file__).resolve().parents[1] / "app" / "data"
+DATA = Path(__file__).resolve().parents[1] / "db" / "seed"  # 2026-12-16 第3期-2: 移行の元データ
 VALID_CATEGORIES = set(QUALITY_THRESHOLDS["classification"]["valid_categories"])
 TICKET_FIELDS = {
     "id",
