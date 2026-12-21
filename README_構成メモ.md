@@ -17,9 +17,11 @@
 | POST | `/v1/analysis/autonomous` | 自己修正ループつきの詳細版 |
 | GET | `/v1/analysis/stats` | 実行ログの集計 |
 | GET | `/ui` | 担当者向けの簡易画面（静的 HTML 1枚。第3期-1・2026-12-13） |
-| POST | `/v1/analysis/{analysis_id}/decision` | 担当者の承認／差し戻しを監査ログ（jsonl）に1行残す（第3期-1） |
+| POST | `/v1/analysis/{analysis_id}/decision` | 担当者の承認／差し戻しを監査ログに1件残す（第3期-1。第3期-2 から書き先は DB の `audit_decisions` 表） |
 
 2026-12-13（第3期-1・No.37）: `POST /v1/analysis` は要求ボディの `ticket_title` `ticket_content` `user_email` を司令塔へ渡す。未指定なら従来の固定値（Sample content）で動くため、旧来の呼び方の結果は変わらない。応答には `quality`（分析タイプごとの verdict・致命 notes・軽微 hints・retry_count）が加わった。
+
+2026-12-17（第3期-2・No.80）: `/v1/analysis` と `/v1/analysis/autonomous` は、分析1回につき会話ログを DB に1件残す。DB に接続できないときは LLM を呼ぶ前に 503 を返す。`/decision` は会話ログに無い `analysis_id` を 404 で返す（従来はどんな ID でも記録していた）。応答の `audit_log_path` は項目を残し、値が `db:audit_decisions` になった。詳細は14章。
 
 APIドキュメントは起動後 http://127.0.0.1:8080/docs で見られる（FastAPIが自動生成）。
 
@@ -38,9 +40,12 @@ ai-service/
 │  ├─ prompts/               LLMに渡す指示文。日本語のテンプレ
 │  ├─ models/                データの型定義（入出力の契約）
 │  ├─ static/index.html      担当者向けの簡易画面（第3期-1。/ui で配信。JS が /v1/analysis と /decision を呼ぶ）
-│  ├─ services/              外部との通信係（OpenAI / LangChain / MCP）
+│  ├─ services/              外部との通信係（OpenAI / LangChain / MCP）。db_store.py は DB の保存係（SQL を持つ唯一のファイル。第3期-2）
 │  ├─ core/                  設定・ログ。config.py が .env を読む。audit_log.py は承認／差し戻しの監査ログ（第3期-1）
-│  └─ data/                   検索対象データ（past_tickets.json / knowledge_articles.json）と埋め込みキャッシュ（9章）
+├─ db/                       データ層（第3期-2・14章）
+│  ├─ migrations/            スキーマ変更（番号つき SQL と対の戻し用 .down.sql）
+│  └─ seed/                  移行の元データ（past_tickets.json / knowledge_articles.json。埋め込みキャッシュは git 対象外）。実行時は読まない
+├─ docker-compose.yml        PostgreSQL 16＋pgvector（ローカル開発用）
 ├─ test_manual.py            手動実行テスト。実際にAPIを叩いて動作確認する
 ├─ requirements.txt          必要なライブラリ一覧
 ├─ .env.example              環境変数のテンプレ（これをコピーして .env を作る）
@@ -241,9 +246,9 @@ GitHub への push はまだ設定していない（バックログ No.27）。
 
 | 場所 | 役割 |
 |---|---|
-| `app/services/retrieval_service.py` | 検索係。JSON → 埋め込み（OpenAI text-embedding-3-small）→ キャッシュ → 余弦類似度で上位k件 |
-| `app/core/similarity.py` `app/core/grounding.py` | 純粋ロジック（類似度／根拠照合）。単体テストの対象 |
-| `app/data/past_tickets.json` `knowledge_articles.json` | 検索対象データ。`embeddings_cache.json` は初回実行時に自動生成・git 対象外 |
+| `app/services/retrieval_service.py` | 検索係。第3期-2 から読み元は DB。文書の本文ハッシュを保存済みの埋め込みと比べ、違う分だけ埋め込み（OpenAI text-embedding-3-small）を作って保存し、DB（pgvector の余弦距離）が上位k件を返す |
+| `app/core/similarity.py` `app/core/grounding.py` | 純粋ロジック（類似度／根拠照合）。単体テストの対象。第3期-2 から類似度の計算は DB が行い、`similarity.py` は単体テストの代役（`tests/fakes.py`）だけが使う |
+| `db/seed/past_tickets.json` `knowledge_articles.json` | 検索対象データの元。移行スクリプトが DB に入れる（第3期-2 までは `app/data` にあり、実行時に直接読んでいた）。`embeddings_cache.json` は git 対象外 |
 | `app/services/context_enrichment_service.py` | 収集係。`RETRIEVAL_MODE=local`（既定）なら検索係、`mcp` なら従来の外部MCP |
 | `app/prompts/task_prompts.py: build_evidence` | 検索結果を「[T07] 類似度0.71 …」の形に整形。結果の `sources` もここで作る |
 | `app/agents/quality_evaluator_agent.py` | 回答案の評価に根拠照合を追加（`sources.text`＋問合せ文に無い具体情報→致命・修正可能） |
@@ -429,9 +434,52 @@ GitHub のリポジトリ作成・リモート登録・初回 push・ブラン�
 | `app/static/index.html` | 画面本体（HTML＋JS 1枚。テンプレートエンジン無し・依存追加なし）。5区画：受信した問合せ（第3期-2 までは貼り付けで代用）／AI の結果／根拠／回答案（編集可）／判定 |
 | `app/main.py` の `/ui` | `FileResponse` で上のファイルを配信するだけ |
 | `app/routers/analysis.py` | `/v1/analysis` が要求ボディの件名・本文・メールを司令塔へ渡す（No.37）。`quality` を応答に追加。`/v1/analysis/{id}/decision` が判定を受ける |
-| `app/core/audit_log.py` | `build_decision_record()` が1行分の dict を作り、`append_decision()` が jsonl に追記する。**書き先の差し替えはこの関数だけを変える** |
-| `logs/audit_log.jsonl`（`AUDIT_LOG_PATH`） | 監査ログ。git 対象外。1行＝recorded_at・analysis_id（司令塔の orchestration_id＝相関ID）・decision（approved／rejected）・reason・category_hash・response_hash（編集後の回答案の SHA-256）・edited。原文は残さない |
+| `app/core/audit_log.py` | `build_decision_record()` が1件分の dict を作り、`append_decision()` が保存係に渡して記録する（第3期-2 から DB）。**書き先の差し替えはこの関数だけを変える** |
+| DB の `audit_decisions` 表 | 監査ログ（第3期-1 では `logs/audit_log.jsonl`。過去のファイルは DB に取り込まず残している。対応する会話ログが無く外部キーを満たせないため）。1件＝recorded_at・analysis_id（司令塔の orchestration_id＝相関ID）・decision（approved／rejected）・reason・category_hash・response_hash（編集後の回答案の SHA-256）・edited。原文は残さない |
 | `tests/test_analysis_router.py` `tests/test_decision_and_ui.py` | 入口と判定の単体テスト（9件。司令塔は代役、LLM は呼ばない） |
 
 判定の意味：承認＝この結果（編集後の回答案を含む）を業務の判断として採用した記録。差し戻し（理由1行必須）＝AI の結果が業務上不適切だった記録で、精度改善（正解セット追加候補）の材料。再分析は「分析する」を押し直す。
 画面で防げないこと：担当者が違和感に気づかず差し戻さない、無判定で画面を閉じる。対策は致命注記の赤字表示と承認の明示クリックの2点のみ。手順書と結果表は `..\04_動作確認\動作確認_第3期_UI簡易画面_手順と結果.html`。
+
+## 14. データ層（2026-12-17・第3期-2・No.80）
+
+検索対象データ・埋め込み・監査ログ・会話ログを、JSON／jsonl ファイルからローカル Docker の PostgreSQL 16（pgvector）に移した。AI の処理（agents・prompts・評価器）は変えていない。設計の決定（PM 承認済み）は `docs\データ層_設計メモ.md`、手順と結果表は `..\04_動作確認\動作確認_第3期_データ層_手順と結果.html`。
+
+| 場所 | 役割 |
+|---|---|
+| `docker-compose.yml` | PostgreSQL 16＋pgvector を1つ立てる。ポートは 127.0.0.1 だけに開ける。パスワードは `.env` から読む |
+| `db/migrations/001_init.sql`（対の `.down.sql`） | スキーマ。5表（`past_tickets`／`knowledge_articles`／`embeddings`／`conversation_logs`／`audit_decisions`）、制約、ビュー `audit_decisions_latest`、アプリ用ロールの権限 |
+| `db/seed/` | 移行の元データ。実行時は読まない |
+| `scripts/migrate_json_to_db.py` | アプリ用ロールの作成、未適用のスキーマ変更の適用（`schema_migrations` 表に記録）、seed と埋め込みキャッシュの投入。全部で1つのトランザクション。何度流しても同じ結果 |
+| `scripts/verify_search_regression.py` | 回帰確認。改修前の基準値（30件）と DB の検索結果を突き合わせ、`--explain` で実行計画も取る |
+| `app/services/db_store.py` | 保存係。SQL を持つ唯一のファイル。値はすべてパラメータ渡し、接続は処理1回ごとに開いて閉じる |
+| `tests/fakes.py` | 保存係の代役（メモリ上）。`tests/`（コミット前チェックと CI の2段目）はこれだけを使い、DB なしで通る |
+| `tests_db/test_search_sql.py` | 本物の DB を使う検索 SQL の確認（9件）。偽の埋め込みを専用のモデル名で入れ、DB の検索結果と純粋ロジックの結果を突き合わせる。既定の pytest には含めない |
+| `scripts/verify_db_rules.py` | 権限・制約・入口の19項目を本物の DB で確かめる |
+| `.github/workflows/ci.yml` の6段目 | docker compose で DB を立て、移行（2回）・`verify_db_rules.py`・`pytest tests_db` を流す。パスワードはその場で作る使い捨ての値 |
+| `.env` の `DB_HOST` `DB_PORT` `DB_NAME` `DB_OWNER_PASSWORD` `DB_APP_PASSWORD` `DB_TIMEOUT_SECONDS` | 接続先とパスワード。所有者（`triage_owner`）は移行スクリプトだけ、API はアプリ用（`triage_app`）で接続する |
+
+### 起動から確認まで
+
+```
+docker compose up -d db
+.venv\Scripts\python.exe scripts\migrate_json_to_db.py
+.venv\Scripts\python.exe scripts\verify_search_regression.py --explain
+.venv\Scripts\python.exe scripts\verify_db_rules.py
+.venv\Scripts\python.exe -m pytest tests_db -q
+```
+
+### 決めたこと（要点）
+
+| 項目 | 内容 |
+|---|---|
+| ドライバ | pg8000（純 Python）。psycopg の binary 版は同梱 DLL が Windows のアプリケーション制御に止められ、この PC では読み込めなかった |
+| 検索 | pgvector の余弦距離演算子（`<=>`）で上位k件。索引なし（47件の全件走査で厳密）。1回の検索で発行する SQL はチケット用と記事用の2本 |
+| 埋め込みの作り直し | 本文（件名＋本文）の SHA-1 が変わった文書だけ。モデル名を変えたら全件 |
+| 監査ログ | 追記のみ。アプリ用ロールは更新・削除ができない。同じ ID への判定は全件残し、最新は `audit_decisions_latest` |
+| 会話ログ | 分析1回につき1件。件名・本文は原文、メールアドレスは持たない。実データを入れる場合の条件は保持90日（削除の仕組みは未実装） |
+| DB が止まっているとき | 検索は空を返して続行。分析は LLM を呼ぶ前に 503。判定は 503 |
+
+単体テストは 120 → 137 件（保存係を代役にした検索・判定・会話ログ、スクリプトの DB を使わない部分）。別に、DB を使う検索 SQL の確認が 9 件（`tests_db`）。
+
+検索 SQL は、全部 0 のベクトルとの余弦距離（pgvector は NaN を返す）を類似度 0 として扱う。直さないと NaN が下限 0.40 を通り抜ける（PostgreSQL は NaN をどの数より大きいと扱う）。本物の埋め込みでは起きないが、`tests_db` の最初の実行で見つかった（2026-12-17）。

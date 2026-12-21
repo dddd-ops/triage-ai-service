@@ -15,7 +15,7 @@ r"""分類の精度比較スクリプト：正解セット30件を OpenAI／Bedr
 
 何を測るか:
   分類カテゴリの一致率だけ（緊急度・感情は差し替え対象外）。フラグは参考として記録する。
-  正解は app/data/past_tickets.json の category 列（正解セット_ラベル付け.xlsx ＋ 拡張20件.xlsx の裁定後分類と
+  正解は db/seed/past_tickets.json の category 列（正解セット_ラベル付け.xlsx ＋ 拡張20件.xlsx の裁定後分類と
   30件すべて件名・本文・分類が一致することを 2026-09-14 に確認済み）。
 
 費用の出し方:
@@ -38,7 +38,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-GOLD_PATH = ROOT / "app" / "data" / "past_tickets.json"
+GOLD_PATH = ROOT / "db" / "seed" / "past_tickets.json"
 LOG_DIR = ROOT.parent / "04_動作確認" / "実行ログ"
 REPORT_PATH = ROOT.parent / "03_評価_正解セット" / "答え合わせ_第3回_OpenAI対Bedrock.md"
 

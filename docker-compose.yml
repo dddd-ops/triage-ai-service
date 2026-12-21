@@ -1,0 +1,40 @@
+# ローカルの開発用（第3期-2・2026-12-16・No.80）。PostgreSQL 16＋pgvector を1つ立てる。
+#   起動：docker compose up -d db      停止：docker compose down（データは名前付きボリュームに残る）
+#   データごと消す：docker compose down -v
+# パスワードはここに書かない。同じフォルダの .env の DB_OWNER_PASSWORD を読む（未設定なら起動を止める）。
+# 外からつながらないよう、ポートは手元（127.0.0.1）だけに開ける。
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: triage
+      POSTGRES_USER: triage_owner
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?.env に DB_OWNER_PASSWORD を設定してください}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - triage_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U triage_owner -d triage"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # API をコンテナで動かす確認用（Dockerfile の非 root 実行を確かめる。普段は手元の uvicorn で足りる）。
+  #   起動：docker compose --profile api up -d --build      画面：http://127.0.0.1:8081/ui
+  api:
+    profiles: ["api"]
+    build: .
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+    ports:
+      - "127.0.0.1:8081:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  triage_pgdata:

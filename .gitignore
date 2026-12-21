@@ -3,10 +3,10 @@
 .env.*
 !.env.example
 
-# 埋め込みキャッシュ（初回実行時に自動生成される。文書が変われば自動で再計算）
-app/data/embeddings_cache.json
+# 埋め込みキャッシュ（第3期-2 から移行スクリプトの元データ。DB に入れたあとは実行時に読まない）
+db/seed/embeddings_cache.json
 
-# 監査ログ（第3期-1。承認／差し戻しの jsonl。第3期-2 で DB に移す）
+# 監査ログ（第3期-1 の jsonl。第3期-2 から書き先は DB。過去のファイルは取り込まず残している）
 logs/
 
 # Python

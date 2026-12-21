@@ -86,14 +86,17 @@ class Settings(BaseModel):
         os.getenv("ANTHROPIC_MODEL_ID", "claude-opus-5").strip().split("#")[0].strip() or "claude-opus-5"
     )
 
-    # 承認／差し戻しの監査ログ（第3期-1・2026-12-13）。jsonl を1行ずつ追記する。
-    # 相対パスはリポジトリ直下基準。第3期-2 で DB に移すまでの置き場（git 対象外）
-    _audit_raw = (
-        os.getenv("AUDIT_LOG_PATH", "logs/audit_log.jsonl").strip().split("#")[0].strip() or "logs/audit_log.jsonl"
-    )
-    AUDIT_LOG_PATH: str = str(
-        Path(_audit_raw) if Path(_audit_raw).is_absolute() else Path(__file__).resolve().parents[2] / _audit_raw
-    )
+    # データ層（第3期-2・2026-12-16・No.80）。PostgreSQL＋pgvector（docker-compose.yml の db）。
+    # 検索対象データ・埋め込み・監査ログ・会話ログはすべてここに置く（JSON／jsonl は実行時に読まない）。
+    # ロール名は固定（アプリ用 triage_app／所有者 triage_owner。権限は db/migrations/001_init.sql）。
+    # パスワードは .env にだけ置く。所有者のパスワードは移行スクリプトだけが使う。
+    DB_HOST: str = os.getenv("DB_HOST", "127.0.0.1").strip().split("#")[0].strip() or "127.0.0.1"
+    DB_PORT: int = int(os.getenv("DB_PORT", "5432").strip().split("#")[0].strip() or "5432")
+    DB_NAME: str = os.getenv("DB_NAME", "triage").strip().split("#")[0].strip() or "triage"
+    DB_APP_PASSWORD: str = os.getenv("DB_APP_PASSWORD", "")
+    DB_OWNER_PASSWORD: str = os.getenv("DB_OWNER_PASSWORD", "")
+    # 接続と応答の待ち時間（秒）。DB が落ちているときに画面を長く待たせない
+    DB_TIMEOUT_SECONDS: int = int(os.getenv("DB_TIMEOUT_SECONDS", "5").strip().split("#")[0].strip() or "5")
 
 
 settings = Settings()

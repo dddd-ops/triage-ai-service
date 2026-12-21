@@ -3,6 +3,9 @@
 #   4 bandit（Python の危ない書き方。Medium 以上） 5 gitleaks（秘密情報の文字列。履歴も見る）
 # 手元の pre-commit と同じ道具を同じ版で使う（requirements-dev.txt）。LLM は呼ばない（API キーは置かない）。
 # 対応の基準は docs/SECURITY_POLICY.md。pip-audit の保留は docs/pip-audit-exceptions.txt。
+# 2026-12-17 第3期-2: 6段目を追加。docker compose で PostgreSQL（pgvector）を立て、移行・DB の約束の確認・検索 SQL の確認を流す。
+#   tests/ は保存係を代役に替えているため SQL 文の誤りを見つけられない。その穴をここで埋める。
+#   DB のパスワードはその場で乱数から作る使い捨ての値（リポジトリにも Secrets にも置かない）。
 
 name: ci
 
@@ -57,3 +60,26 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 6. DB（使い捨てのパスワードを作り、PostgreSQL＋pgvector を起動）
+        run: |
+          echo "DB_OWNER_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "DB_APP_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+
+      - name: 6. DB（起動して応答可能になるまで待つ）
+        run: docker compose up -d --wait db
+
+      - name: 6. DB（スキーマ適用とデータ投入。2回流して結果が変わらないことも見る）
+        run: |
+          python scripts/migrate_json_to_db.py
+          python scripts/migrate_json_to_db.py
+
+      - name: 6. DB（権限・制約・入口の確認 19項目）
+        run: python scripts/verify_db_rules.py
+
+      - name: 6. DB（検索 SQL の確認。偽の埋め込みで DB と純粋ロジックの結果を突き合わせる）
+        run: python -m pytest tests_db -q
+
+      - name: 6. DB（後片付け）
+        if: always()
+        run: docker compose down -v
