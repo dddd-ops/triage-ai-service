@@ -483,3 +483,61 @@ docker compose up -d db
 単体テストは 120 → 137 件（保存係を代役にした検索・判定・会話ログ、スクリプトの DB を使わない部分）。別に、DB を使う検索 SQL の確認が 9 件（`tests_db`）。
 
 検索 SQL は、全部 0 のベクトルとの余弦距離（pgvector は NaN を返す）を類似度 0 として扱う。直さないと NaN が下限 0.40 を通り抜ける（PostgreSQL は NaN をどの数より大きいと扱う）。本物の埋め込みでは起きないが、`tests_db` の最初の実行で見つかった（2026-12-17）。
+
+## 15. 書き戻し（2026-12-26・第3期-3・No.81）
+
+担当者が画面で承認した結果（分類・緊急度・編集後の回答案）を、外部の CRM に1件書き込み、その結果を DB に残す。相手はモックの CRM API（別プロセス）。AI の処理（agents・prompts・評価器）は変えていない。設計の決定（PM 承認済み）は `docs\書き戻し_設計メモ.md`、手順と結果表は `..\04_動作確認\動作確認_第3期_書き戻し_手順と結果.html`。
+
+```mermaid
+flowchart LR
+  UI["画面 /ui<br>問合せ番号を入力して承認"] --> DEC["/decision"]
+  DEC -->|"1つのトランザクション"| AUD[("audit_decisions<br>判定・ハッシュのみ")]
+  DEC -->|"同上"| WB[("crm_writebacks<br>送る予定と送信の状態")]
+  DEC -->|"HTTP 1回・待ち3秒"| CRM["モック CRM<br>問合せ番号につき1件"]
+  CRM -->|"成功／失敗"| WB
+  RS["再送スクリプト"] -->|"同じ冪等キー"| CRM
+  RC["突き合わせスクリプト"] -.->|"読む"| AUD
+  RC -.-> WB
+  RC -.-> CRM
+```
+
+| 場所 | 役割 |
+|---|---|
+| `db/migrations/002_crm_writebacks.sql`（対の `.down.sql`） | 表 `crm_writebacks`（書き戻しの記録）と、`conversation_logs.ticket_id`（問合せ番号）の追加。アプリ用ロールは参照・追加・更新のみ |
+| `app/core/crm_writeback.py` | 書き戻しの規則（判定1件から何を送るか、あるべき CRM の状態、突き合わせの不一致5区分）。DB も HTTP も使わない |
+| `app/core/audit_log.py` の `record_decision()` | 監査ログへの追加と、書き戻しの記録の追加を1回で行う。**書き先の差し替えはこの関数だけを変える**（従来の `append_decision()` は監査ログだけを残す呼び出し口として残る） |
+| `app/services/crm_client.py` | CRM への送信係。HTTP はこのファイルだけ。送信は1回、失敗しても例外を上げず結果で返す |
+| `app/services/db_store.py` | 書き戻しの SQL を追加（SQL を持つ唯一のファイルのまま） |
+| `app/static/index.html` | 「問合せ番号」の入力欄（必須）と、書き戻しの結果の表示。承認後に差し戻しへ訂正できる |
+| `scripts/mock_crm.py` | モックの CRM API。API キー認証・冪等キー・問合せ番号につき1件・取り消し・障害の再現 |
+| `scripts/resend_crm_writebacks.py` | CRM に届いていない書き戻しの再送（`--dry-run` で対象だけ表示） |
+| `scripts/reconcile_crm_writebacks.py` | 監査ログ・書き戻しの記録・CRM 側の記録の突き合わせ。`--ticket 番号` で問合せ1件の履歴 |
+| `scripts/verify_crm_writeback.py` | 本物の DB とモック CRM を通す確認（36項目）。モック CRM は自分で起動する |
+| `tests_db/test_writeback_sql.py` | 書き戻しの SQL の確認（4件。本物の DB と代役の結果を突き合わせる） |
+| `.env` の `CRM_WRITEBACK_URL` `CRM_WRITEBACK_API_KEY` `CRM_WRITEBACK_TIMEOUT_SECONDS` | 接続先・キー・待ち時間。モック CRM も同じ `.env` からキーを読む |
+
+### 起動から確認まで
+
+```
+docker compose up -d db
+.venv\Scripts\python.exe scripts\migrate_json_to_db.py
+.venv\Scripts\python.exe -m uvicorn scripts.mock_crm:app --host 127.0.0.1 --port 8090    （別のターミナル。モック CRM）
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8080            （別のターミナル。API と画面）
+.venv\Scripts\python.exe scripts\reconcile_crm_writebacks.py
+.venv\Scripts\python.exe scripts\resend_crm_writebacks.py
+.venv\Scripts\python.exe scripts\verify_crm_writeback.py
+```
+
+### 決めたこと（要点）
+
+| 項目 | 内容 |
+|---|---|
+| 書き込む内容 | 問合せ番号・analysis_id・分類・緊急度・編集後の回答案（原文）・承認日時。監査ログはハッシュだけ、CRM は原文 |
+| CRM 側の鍵 | 問合せ番号（`ticket_id`）。問合せにつき1件。再分析の承認は同じ1件を上書きする |
+| 差し戻し | 初回の差し戻しは送らない。承認を差し戻しに訂正したときだけ「取り消し」を送る（CRM の記録は消さない） |
+| CRM に届かないとき | 判定は記録済みとして 200。書き戻しだけ「失敗（再送待ち）」で残す。自動の再試行はしない |
+| 二重送信の防止 | 冪等キー（`analysis_id:判定のid`）。応答だけ失われたあとに再送しても CRM の記録は増えない |
+| 原文の扱い | 送信内容は、送信に成功するまでの間だけ DB に持つ（再送のため）。送信済みになったら消す |
+| 問合せ番号が不明 | 0 を「不明」とする。この列を足す前の分析と、番号なしで呼ばれた分析。承認しても CRM には送らない |
+
+単体テストは 137 → 201 件（書き戻しの規則18・送信係12・モック CRM 12・入口17・スクリプト5）。DB を使う確認は `tests_db` が 9 → 13 件、`verify_db_rules.py` が 19 → 20 項目、新設の `verify_crm_writeback.py` が 36 項目。CI は6段目にこの確認を足した。

@@ -8,11 +8,15 @@ DB の約束（docs/データ層_設計メモ.md 3章）:
   ③ 上位k件は埋め込み表と文書表の JOIN で1本の SQL で取る（ループの中で1件ずつ引かない）
   ⑤ 接続は処理1回ごとに開いて閉じる。1回の処理が1つのトランザクション（成功で確定、例外で取り消し）
   ⑨ アプリ用ロール（triage_app）で接続する。監査ログと会話ログは追加と参照だけが許されている
+
+2026-12-26 第3期-3（No.81）: 書き戻しの記録（crm_writebacks 表）と、会話ログの問合せ番号（ticket_id）を足した。
+判定の記録と書き戻しの記録は1つのトランザクションで追加する（record_decision）。CRM への送信はこのファイルでは
+行わない（HTTP は app/services/crm_client.py）。約束は docs/書き戻し_設計メモ.md 3章。
 """
 
 import json
 from contextlib import contextmanager
-from typing import Any, Iterator, Protocol, Sequence
+from typing import Any, Callable, Iterator, Protocol, Sequence
 
 from loguru import logger
 
@@ -94,14 +98,107 @@ _UPSERT_EMBEDDING_SQL = {
 }
 
 _INSERT_CONVERSATION_SQL = """
-    INSERT INTO conversation_logs (analysis_id, ticket_title, ticket_content, result)
-    VALUES (%s, %s, %s, %s::jsonb)
+    INSERT INTO conversation_logs (analysis_id, ticket_title, ticket_content, result, ticket_id)
+    VALUES (%s, %s, %s, %s::jsonb, %s)
 """
 
 _INSERT_DECISION_SQL = """
     INSERT INTO audit_decisions
            (recorded_at, analysis_id, decision, reason, category_hash, response_hash, edited)
     VALUES (%s::timestamptz, %s, %s, %s, %s, %s, %s)
+    RETURNING id
+"""
+
+# ---- 書き戻し（第3期-3）。SQL はここに置き、どれを送るかの規則は app/core/crm_writeback.py が決める ----
+
+_TICKET_ID_OF_ANALYSIS_SQL = "SELECT ticket_id FROM conversation_logs WHERE analysis_id = %s"
+
+# その問合せ番号の書き戻しの記録のうち最新の1件（状態を問わない）。差し戻しを取り消しとして送るかの判断に使う
+_LAST_WRITEBACK_OF_TICKET_SQL = """
+    SELECT id, analysis_id, action, status
+      FROM crm_writebacks
+     WHERE ticket_id = %s
+     ORDER BY id DESC
+     LIMIT 1
+"""
+
+# 同じ問合せ番号の、まだ送っていない古い行を「置き換え済み」にする（新しい行だけを送るため）。送信内容は空にする
+_SUPERSEDE_UNSENT_SQL = """
+    UPDATE crm_writebacks
+       SET status = 'superseded', payload = NULL, updated_at = now()
+     WHERE ticket_id = %s AND status IN ('pending', 'failed')
+"""
+
+_INSERT_WRITEBACK_SQL = """
+    INSERT INTO crm_writebacks
+           (decision_id, analysis_id, ticket_id, action, idempotency_key, payload_hash, payload)
+    VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb)
+    RETURNING id
+"""
+
+# 送信に成功したら、送信内容（回答案の原文）を空にする。未送信・失敗の行だけが対象
+_MARK_WRITEBACK_SENT_SQL = """
+    UPDATE crm_writebacks
+       SET status = 'sent', crm_record_id = %s, payload = NULL, last_error = '',
+           attempts = attempts + 1, updated_at = now()
+     WHERE id = %s AND status IN ('pending', 'failed')
+"""
+
+_MARK_WRITEBACK_FAILED_SQL = """
+    UPDATE crm_writebacks
+       SET status = 'failed', last_error = %s, attempts = attempts + 1, updated_at = now()
+     WHERE id = %s AND status IN ('pending', 'failed')
+"""
+
+_LIST_UNSENT_WRITEBACKS_SQL = """
+    SELECT id, decision_id, analysis_id, ticket_id, action, idempotency_key, status, attempts,
+           payload::text AS payload
+      FROM crm_writebacks
+     WHERE status IN ('pending', 'failed')
+     ORDER BY id
+"""
+
+_LIST_WRITEBACKS_SQL = """
+    SELECT id, decision_id, analysis_id, ticket_id, action, idempotency_key, payload_hash, status,
+           crm_record_id, attempts, last_error, (payload IS NOT NULL) AS has_payload,
+           to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+           to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
+      FROM crm_writebacks
+     ORDER BY id
+"""
+
+# 突き合わせ用。判定の全件に、会話ログの問合せ番号を付けて時刻順に返す（JOIN で1本）
+_LIST_DECISIONS_WITH_TICKET_SQL = """
+    SELECT d.id,
+           to_char(d.recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS recorded_at,
+           d.analysis_id, d.decision, c.ticket_id
+      FROM audit_decisions d
+      JOIN conversation_logs c ON c.analysis_id = d.analysis_id
+     ORDER BY d.recorded_at, d.id
+"""
+
+# 問合せ番号1つの履歴（分析・判定・書き戻し）を時刻順に1本で返す。件名は返すが、本文と回答案は返さない
+_TICKET_HISTORY_SQL = """
+    SELECT to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at, kind, analysis_id, detail
+      FROM (
+            SELECT c.created_at AS at, 1 AS ord, '分析' AS kind, c.analysis_id, c.ticket_title AS detail
+              FROM conversation_logs c
+             WHERE c.ticket_id = %s
+            UNION ALL
+            SELECT d.recorded_at, 2, '判定', d.analysis_id,
+                   d.decision || CASE WHEN d.edited THEN '（回答案を編集）' ELSE '' END
+                   || CASE WHEN d.reason <> '' THEN ' 理由: ' || d.reason ELSE '' END
+              FROM audit_decisions d
+              JOIN conversation_logs c ON c.analysis_id = d.analysis_id
+             WHERE c.ticket_id = %s
+            UNION ALL
+            SELECT w.created_at, 3, '書き戻し', w.analysis_id,
+                   w.action || ' / ' || w.status || ' / 試行 ' || w.attempts || ' 回'
+                   || CASE WHEN w.crm_record_id <> '' THEN ' / ' || w.crm_record_id ELSE '' END
+              FROM crm_writebacks w
+             WHERE w.ticket_id = %s
+           ) timeline
+     ORDER BY at, ord
 """
 
 _FOREIGN_KEY_VIOLATION = "23503"  # PostgreSQL のエラーコード（外部キー違反）
@@ -128,9 +225,22 @@ class Store(Protocol):
 
     def search(self, kind: str, model: str, query_vec: list[float], k: int, min_similarity: float) -> list[dict]: ...
 
-    def insert_conversation(self, analysis_id: str, ticket_title: str, ticket_content: str, result: dict) -> None: ...
+    def insert_conversation(
+        self, analysis_id: str, ticket_title: str, ticket_content: str, result: dict, ticket_id: int = 0
+    ) -> None: ...
 
-    def insert_decision(self, record: dict[str, Any]) -> None: ...
+    def record_decision(self, record: dict[str, Any], plan: "WritebackPlanner | None" = None) -> dict[str, Any]: ...
+
+    def mark_writeback_sent(self, writeback_id: int, crm_record_id: str) -> None: ...
+
+    def mark_writeback_failed(self, writeback_id: int, error: str) -> None: ...
+
+    def list_unsent_writebacks(self) -> list[dict]: ...
+
+
+# 書き戻しの計画を決める関数の型。(判定の id, 問合せ番号, その問合せ番号の最新の書き戻しの記録) を受け取り、
+# 送るもの（action・idempotency_key・payload・payload_hash）か None を返す。中身は app/core/crm_writeback.py
+WritebackPlanner = Callable[[int, int, dict[str, Any] | None], dict[str, Any] | None]
 
 
 def vector_literal(vec: Sequence[float]) -> str:
@@ -224,14 +334,23 @@ class DbStore:
             cur.execute(_EXPLAIN_SEARCH_SQL[kind], (model, q, min_similarity, k))
             return [row[0] for row in cur.fetchall()]
 
-    def insert_conversation(self, analysis_id: str, ticket_title: str, ticket_content: str, result: dict) -> None:
+    def insert_conversation(
+        self, analysis_id: str, ticket_title: str, ticket_content: str, result: dict, ticket_id: int = 0
+    ) -> None:
+        """会話ログを1件残す。ticket_id は問合せ番号（0 は不明。第3期-3 で追加）"""
         with self._cursor() as cur:
             cur.execute(
                 _INSERT_CONVERSATION_SQL,
-                (analysis_id, ticket_title, ticket_content, json.dumps(result, ensure_ascii=False)),
+                (analysis_id, ticket_title, ticket_content, json.dumps(result, ensure_ascii=False), ticket_id),
             )
 
-    def insert_decision(self, record: dict[str, Any]) -> None:
+    def record_decision(self, record: dict[str, Any], plan: WritebackPlanner | None = None) -> dict[str, Any]:
+        """判定を監査ログに1件追加し、CRM に送るものがあれば書き戻しの記録も同じトランザクションで追加する。
+
+        plan が None なら監査ログだけ（第3期-2 までと同じ）。返り値は decision_id・ticket_id・writeback
+        （追加した書き戻しの記録。無ければ None）。送信そのものは行わない（呼び出し側が CRM へ送り、
+        mark_writeback_sent／mark_writeback_failed で結果を残す）。
+        """
         try:
             with self._cursor() as cur:
                 cur.execute(
@@ -246,6 +365,38 @@ class DbStore:
                         record["edited"],
                     ),
                 )
+                decision_id = cur.fetchone()[0]
+                cur.execute(_TICKET_ID_OF_ANALYSIS_SQL, (record["analysis_id"],))
+                ticket_id = int(cur.fetchone()[0])
+                writeback = None
+                if plan is not None:
+                    cur.execute(_LAST_WRITEBACK_OF_TICKET_SQL, (ticket_id,))
+                    last_rows = self._rows(cur)
+                    planned = plan(decision_id, ticket_id, last_rows[0] if last_rows else None)
+                    if planned is not None:
+                        cur.execute(_SUPERSEDE_UNSENT_SQL, (ticket_id,))
+                        cur.execute(
+                            _INSERT_WRITEBACK_SQL,
+                            (
+                                decision_id,
+                                record["analysis_id"],
+                                ticket_id,
+                                planned["action"],
+                                planned["idempotency_key"],
+                                planned["payload_hash"],
+                                json.dumps(planned["payload"], ensure_ascii=False),
+                            ),
+                        )
+                        writeback = {
+                            "id": cur.fetchone()[0],
+                            "decision_id": decision_id,
+                            "analysis_id": record["analysis_id"],
+                            "ticket_id": ticket_id,
+                            "action": planned["action"],
+                            "idempotency_key": planned["idempotency_key"],
+                            "payload": planned["payload"],
+                        }
+                return {"decision_id": decision_id, "ticket_id": ticket_id, "writeback": writeback}
         except StoreUnavailableError:
             raise
         except Exception as e:
@@ -253,3 +404,40 @@ class DbStore:
             if sqlstate_of(e) == _FOREIGN_KEY_VIOLATION:
                 raise UnknownAnalysisError(record["analysis_id"]) from e
             raise
+
+    def mark_writeback_sent(self, writeback_id: int, crm_record_id: str) -> None:
+        """書き戻し1件を送信済みにし、送信内容（原文）を空にする"""
+        with self._cursor() as cur:
+            cur.execute(_MARK_WRITEBACK_SENT_SQL, (crm_record_id, writeback_id))
+
+    def mark_writeback_failed(self, writeback_id: int, error: str) -> None:
+        """書き戻し1件を失敗（再送待ち）にする。送信内容は残す。error には原文を入れない"""
+        with self._cursor() as cur:
+            cur.execute(_MARK_WRITEBACK_FAILED_SQL, (error[:300], writeback_id))
+
+    def list_unsent_writebacks(self) -> list[dict]:
+        """まだ送っていない書き戻し（未送信・失敗）を古い順に返す。payload は dict に直す"""
+        with self._cursor() as cur:
+            cur.execute(_LIST_UNSENT_WRITEBACKS_SQL)
+            rows = self._rows(cur)
+        for r in rows:
+            r["payload"] = json.loads(r["payload"])
+        return rows
+
+    def list_writebacks(self) -> list[dict]:
+        """書き戻しの記録の全件（送信内容は返さず、持っているかどうかだけ）。突き合わせと確認用"""
+        with self._cursor() as cur:
+            cur.execute(_LIST_WRITEBACKS_SQL)
+            return self._rows(cur)
+
+    def list_decisions_with_ticket(self) -> list[dict]:
+        """判定の全件に問合せ番号を付けて時刻順に返す。突き合わせ用"""
+        with self._cursor() as cur:
+            cur.execute(_LIST_DECISIONS_WITH_TICKET_SQL)
+            return self._rows(cur)
+
+    def ticket_history(self, ticket_id: int) -> list[dict]:
+        """問合せ番号1つの履歴（分析・判定・書き戻し）を時刻順に返す。改善や不具合調査で問合せ単位に追うため"""
+        with self._cursor() as cur:
+            cur.execute(_TICKET_HISTORY_SQL, (ticket_id, ticket_id, ticket_id))
+            return self._rows(cur)

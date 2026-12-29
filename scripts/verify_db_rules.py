@@ -12,6 +12,10 @@
 入口の確認では司令塔（LLM を呼ぶ部分）だけを代役に差し替え、保存係は本物の DB を使う。
 確認用に入れた行（analysis_id が verify- で始まる）は、最後に所有者ロールで消す。
 1つでも期待と違えば終了コード 1。
+
+2026-12-26 第3期-3（No.81）: 承認が CRM への書き戻しを伴うようになったため、このスクリプトでは CRM への送信係を
+「接続先が未設定」の状態に差し替える（どこにも送らない。手元のモック CRM に確認用の記録を作らない）。
+書き戻しそのものの確認は scripts/verify_crm_writeback.py。ここでは会話ログに問合せ番号が残ることを1項目足した。
 """
 
 import sys
@@ -24,7 +28,8 @@ sys.path.insert(0, str(ROOT))
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
-from app.routers.analysis import get_orchestrator  # noqa: E402
+from app.routers.analysis import get_crm_client, get_orchestrator  # noqa: E402
+from app.services.crm_client import CrmClient  # noqa: E402
 from app.services.db_store import DbStore, sqlstate_of  # noqa: E402
 from scripts.migrate_json_to_db import _connect_owner  # noqa: E402
 
@@ -89,6 +94,7 @@ def main() -> None:
 
     # ---- 入口（司令塔だけ代役、保存係は本物） ----
     app.dependency_overrides[get_orchestrator] = lambda: _Orchestrator(aid)
+    app.dependency_overrides[get_crm_client] = lambda: CrmClient(base_url="", api_key="")  # どこにも送らない
     try:
         client = TestClient(app)
         res = client.post(
@@ -118,7 +124,7 @@ def main() -> None:
 
     with store._cursor() as cur:
         cur.execute(
-            "SELECT ticket_title, result::text LIKE %s FROM conversation_logs WHERE analysis_id = %s",
+            "SELECT ticket_title, result::text LIKE %s, ticket_id FROM conversation_logs WHERE analysis_id = %s",
             ("%verify@example.com%", aid),
         )
         log = cur.fetchall()
@@ -128,6 +134,7 @@ def main() -> None:
         latest = cur.fetchone()[0]
     check("入口", "会話ログが1件（件名が原文で残る）", [r[0] for r in log], ["動作確認"])
     check("入口", "会話ログにメールアドレスが残らない", [r[1] for r in log], [False])
+    check("入口", "会話ログに問合せ番号が残る", [r[2] for r in log], [1])
     check("入口", "監査ログは2件とも残る（二重押しを弾かない）", n_decisions, 2)
     check("入口", "ビュー audit_decisions_latest は最新（差し戻し）を返す", latest, "rejected")
 
@@ -174,6 +181,8 @@ def main() -> None:
     conn = _connect_owner()
     try:
         cur = conn.cursor()
+        # 書き戻しの記録は監査ログを参照しているので、先に消す（第3期-3）
+        cur.execute("DELETE FROM crm_writebacks WHERE analysis_id LIKE %s", ("verify-%",))
         cur.execute("DELETE FROM audit_decisions WHERE analysis_id LIKE %s", ("verify-%",))
         cur.execute("DELETE FROM conversation_logs WHERE analysis_id LIKE %s", ("verify-%",))
         conn.commit()
