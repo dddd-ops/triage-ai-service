@@ -11,15 +11,18 @@
 
 ## 2. フォルダの意味と依存の方向
 ```
-app/routers → app/agents → app/services → 外部（LLM・MCP・検索データ）
+app/routers → app/agents → app/services → 外部（LLM・MCP・DB・CRM）
                  ↓
             app/models（入出力の型）・app/prompts（指示文）・app/core（設定・ログ・規則判定）
-tests/        LLM を呼ばない単体テスト（pytest）
-scripts/      開発補助（フック導入・分類の比較）。本番には入れない
+app/static/   担当者向けの画面（/ui で配信する静的 HTML）
+db/migrations/ スキーマ変更（番号つき。対の .down.sql を必ず置く）
+tests/        LLM・DB・外部 API を呼ばない単体テスト（pytest）
+tests_db/     本物の DB（PostgreSQL＋pgvector）を使う SQL のテスト。LLM は呼ばない
+scripts/      開発補助（フック導入・分類の比較・スキーマ適用と移行・モック CRM・書き戻しの再送と突き合わせ・verify_* の確認スクリプト）。本番には入れない
 docs/         脆弱性対応の基準（SECURITY_POLICY.md）ほか運用文書
 _旧ドキュメント参考/  旧システムの md。古く現状と食い違うので根拠にしない
 ```
-依存は左から右へ一方向。`routers` が `services` を直接呼ばない、`core` が `agents` を import しない。詳細は `README_構成メモ.md` 2章・3章。
+依存は左から右へ一方向。`core` は `agents` も `services` も import しない（保存係・送信係は入口から渡す）。`routers` が `services` を呼んでよいのは、保存係（`db_store`）と CRM への送信係（`crm_client`）を組み立てて渡す箇所だけ。詳細は `README_構成メモ.md` 2章・3章。
 
 ## 3. コードの書き方
 | 項目 | 約束 |
@@ -33,16 +36,33 @@ _旧ドキュメント参考/  旧システムの md。古く現状と食い違�
 | コメント | 「なぜそうしたか」を日本語で。修正日と背景（例：`2026-09-06 修正(M5)`）を書く既存の慣習に合わせる |
 
 ## 4. 変更の約束（既存 API は互換を保つ）
-- 既存エンドポイント（`/health`、`/v1/analysis`、`/v1/analysis/autonomous`、`/v1/analysis/stats`）の **応答項目は足してよいが消さない・名前を変えない・型を変えない**
+- 既存エンドポイント（`/health`、`/ui`、`/v1/analysis`、`/v1/analysis/autonomous`、`/v1/analysis/stats`、`/v1/analysis/{analysis_id}/decision`）の **応答項目は足してよいが消さない・名前を変えない・型を変えない**
 - 振る舞い（判定の規則・閾値・戻り値の意味）を変えるときは、別エンドポイントか `/v2/...` を足し、旧経路は残す
 - 旧経路を消すのは、呼び出し側（第3期-1 以降の画面）が新経路に切り替わったことを確認してから。削除は人の承認を得る
 - プロンプト（`app/prompts`）・評価の閾値（`app/core/quality_config.py`）・分類の定義を変えたら、正解セットでの再評価（手動ゲート）を経ずに「完了」と言わない
 - 依存ライブラリの追加・版上げは `requirements.txt` に版を固定して書き、理由を PR に書く。脆弱性対応の版上げは `docs/SECURITY_POLICY.md` の手順に従う
 
+## 4-2. DB の約束
+- SQL を書くのは `app/services/db_store.py` だけ。値は必ずパラメータ（`%s`）で渡し、文字列の連結で SQL を組み立てない
+- スキーマ変更は `db/migrations/` に番号つきで足し、対の `.down.sql` を置く。適用済みのファイルは書き換えない。適用は `scripts/migrate_json_to_db.py`
+- 監査ログ（`audit_decisions`）は追記のみ。アプリ用ロール（`triage_app`）の権限は「追加と参照」から広げない。状態を持つ情報は別の表に置く（例：`crm_writebacks`）
+- アプリ用ロールに与える権限は、その表に必要な操作だけ。DELETE は与えない
+- 既存の列は消さない・型を変えない。足す列には既定値を付け、既存の行と旧来の呼び出しが壊れないようにする
+- 詳細は `docs/データ層_設計メモ.md`（DB の約束10項目）
+
+## 4-3. 外部連携（書き戻し）の約束
+- CRM への HTTP を書くのは `app/services/crm_client.py` だけ。何を送るかの規則は `app/core/crm_writeback.py`（DB も HTTP も使わない純粋ロジック）
+- 判定（監査ログ）と「CRM に送るもの」（`crm_writebacks`）は同じトランザクションで残し、送信はその外で行う。CRM が失敗・停止しても判定は成功で返す
+- 送信は1回・待ちは設定の秒数まで・自動の再試行なし。再送は `scripts/resend_crm_writebacks.py`、突き合わせは `scripts/reconcile_crm_writebacks.py`
+- CRM 側の鍵は問合せ番号（`ticket_id`。0 は不明で送らない）。送信には冪等キーを付ける。記録は削除せず、訂正は取り消しを送る
+- 送信内容（原文）は未送信の間だけ DB に持つ。失敗の文面・ログに原文と API キーを入れない
+- 詳細は `docs/書き戻し_設計メモ.md`
+
 ## 5. テストの約束
 | 層 | 置き場所と約束 |
 |---|---|
-| 単体（自動） | `tests/`。LLM・外部 API を呼ばない純粋ロジックのみ。1秒台で終わる。コミット前（pre-commit）と CI で全件実行。新しい規則判定・変換・入出力の型には必ず足す |
+| 単体（自動） | `tests/`。LLM・DB・外部 API を呼ばない（保存係と CRM は `tests/fakes.py` などの代役に差し替える）。1秒台で終わる。コミット前（pre-commit）と CI で全件実行。新しい規則判定・変換・入出力の型には必ず足す |
+| DB を使う確認（自動） | `tests_db/`（SQL のテスト）と `scripts/verify_db_rules.py`・`scripts/verify_crm_writeback.py`。本物の DB を使い、LLM は呼ばない。CI の6段目で実行。手元では `docker compose up -d db` のあとに流す。確認用の行は自分で後始末する |
 | 手動確認 | `test_manual.py`・`demo_triage.py`・`scripts/compare_classification.py`。実 LLM を呼ぶため自動テストに入れない（`pytest.ini` の `testpaths = tests` で除外） |
 | 精度評価 | 正解セット（`..\03_評価_正解セット`）との答え合わせ。時間と API 料金がかかるため人がレビュー時に実行するゲート。結果は `..\04_動作確認` に手順と表で残す |
 - テストを通すためにテストを弱める・削除する・`skip` を足すことはしない。壊れた理由を直すか、質問する
@@ -69,9 +89,13 @@ _旧ドキュメント参考/  旧システムの md。古く現状と食い違�
 | lint | `.venv\Scripts\python.exe -m ruff check .` | 指摘 0 件 |
 | 整形 | `.venv\Scripts\python.exe -m ruff format --check .` | 差分 0 件 |
 | 単体テスト | `.venv\Scripts\python.exe -m pytest tests -q` | 全件通過 |
-| コミット前チェック一式 | `.venv\Scripts\python.exe -m pre_commit run --all-files` | 全件 Passed |
+| コミット前チェック一式 | `.venv\Scripts\python.exe -m pre_commit run --all-files` | 全件 Passed（追跡済みのファイルだけが対象。新規ファイルは上の3つで確かめる） |
+| DB のテスト（DB・SQL・書き戻しに触れた変更） | `.venv\Scripts\python.exe -m pytest tests_db -q` | 全件通過 |
+| DB の約束（同上） | `.venv\Scripts\python.exe scripts\verify_db_rules.py` | 全項目 合格 |
+| 書き戻し（同上） | `.venv\Scripts\python.exe scripts\verify_crm_writeback.py` | 全項目 合格 |
 
-CI（`.github/workflows/ci.yml`）は push と pull_request で ruff → pytest → pip-audit → bandit → gitleaks の5段を回す。手元で同じ結果になることを確かめてからコミット文案を出す。
+CI（`.github/workflows/ci.yml`）は push と pull_request で ruff → pytest → pip-audit → bandit → gitleaks → DB（スキーマ適用・`pytest tests_db`・`verify_db_rules.py`・`verify_crm_writeback.py`）の6段を回す。手元で同じ結果になることを確かめてからコミット文案を出す。
 
 ## 更新の印
-最終更新：2026-12-10（第3期-0 で初版。更新は PM）
+最終更新：2026-12-30（第3期-1〜3 の反映：/ui・/decision、フォルダの追加、4-2 DB の約束、4-3 外部連携の約束、DB を使う確認、CI 6段。PM の指示で AI が反映）
+初版：2026-12-10（第3期-0。更新は PM）
