@@ -10,6 +10,8 @@
   上段の入力枠は「届いた問合せ文を貼り付ける欄」。DB・CRM 連携（第3期-2 以降）までのチケット選択の代用。
   呼ぶ API：POST /v1/analysis（4タイプ）、POST /v1/analysis/{id}/decision。
   表示方針：日本語、薄グレー文字は使わない、致命の注記は赤字。新しい判定は作らず評価器の出力をそのまま出す。
+  第3期-3（2026-12-26・No.81）：問合せ番号（CRM 側の番号）の入力欄を足した。承認すると CRM に1件書き戻し、
+  その結果（登録した／未送信で再送待ち／送らなかった）を判定の完了表示に出す。CRM からの自動取り込みは無い。
 -->
 <style>
   :root {
@@ -26,7 +28,7 @@
   .card h2 { font-size: 16px; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--accent); }
   .card h2 small { font-weight: normal; font-size: 12px; color: var(--sub); margin-left: 8px; }
   label { display: block; font-size: 13px; color: var(--sub); margin: 8px 0 2px; }
-  input[type=text], textarea { width: 100%; font: inherit; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 8px; }
+  input[type=text], input[type=number], textarea { width: 100%; font: inherit; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 8px; }
   textarea { min-height: 110px; resize: vertical; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .actions { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
@@ -56,6 +58,9 @@
   .hidden { display: none; }
   .done { padding: 12px; border-radius: 4px; background: #e7f4ec; border: 1px solid var(--ok); color: var(--ok); font-weight: bold; }
   .done.rej { background: var(--crit-bg); border-color: var(--crit); color: var(--crit); }
+  .done.warn { background: var(--note-bg); border-color: var(--warn); color: var(--warn); }
+  .done .wb { display: block; margin-top: 4px; }
+  .row3 { display: grid; grid-template-columns: 260px 1fr 1fr; gap: 12px; }
   .err { color: var(--crit); font-weight: bold; }
   .muted-note { font-size: 13px; color: var(--sub); }
 </style>
@@ -68,8 +73,9 @@
 <main>
 
   <section class="card" id="input-card">
-    <h2>1. 受信した問合せ<small>第3期-2 までは貼り付けで代用（DB・CRM 連携後はチケット選択に置き換える）</small></h2>
-    <div class="row">
+    <h2>1. 受信した問合せ<small>本文は貼り付け、問合せ番号は CRM の番号を手で入れる（CRM からの自動取り込みは無い）</small></h2>
+    <div class="row3">
+      <div><label for="ticket-id">問合せ番号（必須・CRM の番号）</label><input type="number" id="ticket-id" min="1" step="1" placeholder="例：1001"></div>
       <div><label for="title">件名（任意）</label><input type="text" id="title" placeholder="例：ログインできない"></div>
       <div><label for="email">顧客メール（任意）</label><input type="text" id="email" placeholder="例：user@example.com"></div>
     </div>
@@ -79,7 +85,7 @@
       <button class="primary" id="analyze">分析する</button>
       <span class="status" id="status"></span>
     </div>
-    <p class="muted-note">分析には 20〜60 秒かかります（分類・緊急度・感情・回答案の4つを順に実行し、評価器が確認します）。やり直すときは「分析する」を再度押します。</p>
+    <p class="muted-note">分析には 20〜60 秒かかります（分類・緊急度・感情・回答案の4つを順に実行し、評価器が確認します）。やり直すときは「分析する」を再度押します。同じ問合せを分析し直すときは、問合せ番号を変えません（CRM の記録は問合せ番号につき1件で、承認し直すと上書きされます）。番号を打ち間違えると別の問合せの記録に紐づくため、承認の前に確かめます。</p>
   </section>
 
   <section class="card hidden" id="result-card">
@@ -125,7 +131,7 @@
   </section>
 
   <section class="card hidden" id="decision-card">
-    <h2>5. 判定<small>承認＝この結果を業務の判断として採用した記録（顧客への送信ではない）。差し戻し＝AI の結果が不適切だった記録（理由必須。再分析は「分析する」を押し直す）</small></h2>
+    <h2>5. 判定<small>承認＝この結果を業務の判断として採用した記録（顧客への送信ではない）。分類・緊急度・回答案を CRM の問合せ番号 <span id="decision-ticket">-</span> に書き戻す。差し戻し＝AI の結果が不適切だった記録（理由必須。再分析は「分析する」を押し直す）。承認後の差し戻しは CRM の記録を取り消しにする</small></h2>
     <label for="reason">差し戻しの理由（差し戻すときは必須・1行）</label>
     <input type="text" id="reason" placeholder="例：分類が誤り。請求ではなく契約変更の問合せ">
     <div class="actions">
@@ -172,6 +178,8 @@
   async function analyze() {
     const content = $("content").value.trim();
     if (!content) { $("status").innerHTML = '<span class="err">問合せ本文を入力してください</span>'; return; }
+    const ticketId = Number($("ticket-id").value);
+    if (!Number.isSafeInteger(ticketId) || ticketId < 1) { $("status").innerHTML = '<span class="err">問合せ番号（1 以上の整数）を入力してください</span>'; return; }
     $("analyze").disabled = true;
     $("status").textContent = "分析中（20〜60秒）…";
     ["result-card", "evidence-card", "response-card", "decision-card"].forEach(i => show(i, false));
@@ -181,7 +189,7 @@
       const res = await fetch("/v1/analysis", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ticket_id: Date.now() % 1000000, analysis_types: TYPES,
+          ticket_id: ticketId, analysis_types: TYPES,
           ticket_title: $("title").value.trim() || null,
           ticket_content: content,
           user_email: $("email").value.trim() || null
@@ -189,7 +197,7 @@
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
       const data = await res.json();
-      render(data, (Date.now() - t0) / 1000);
+      render(data, (Date.now() - t0) / 1000, ticketId);
       $("status").textContent = "";
     } catch (e) {
       $("status").innerHTML = `<span class="err">分析に失敗しました：${esc(e.message)}</span>`;
@@ -198,11 +206,12 @@
     }
   }
 
-  function render(data, sec) {
+  function render(data, sec, ticketId) {
     const r = data.results || {}, q = data.quality || {};
     const c = r.classification || {}, u = r.urgency || {}, s = r.sentiment || {}, g = r.response_generation || {};
-    current = { job_id: data.job_id, category: c.category || "", originalResponse: g.response || "" };
-    $("meta").textContent = `analysis_id: ${data.job_id}　所要 ${sec.toFixed(1)} 秒`;
+    current = { job_id: data.job_id, category: c.category || "", urgency: u.level || "", originalResponse: g.response || "" };
+    $("meta").textContent = `問合せ番号: ${ticketId}　analysis_id: ${data.job_id}　所要 ${sec.toFixed(1)} 秒`;
+    $("decision-ticket").textContent = ticketId;
 
     $("r-category").textContent = jp(JP.category, c.category);
     $("r-class-badge").innerHTML = badge(q.classification);
@@ -244,15 +253,22 @@
     try {
       const res = await fetch(`/v1/analysis/${encodeURIComponent(current.job_id)}/decision`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision, reason, category: current.category, response_text: responseText,
-                               edited: responseText !== current.originalResponse })
+        body: JSON.stringify({ decision, reason, category: current.category, urgency: current.urgency,
+                               response_text: responseText, edited: responseText !== current.originalResponse })
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
       const d = await res.json();
       const el = $("decision-done");
-      el.className = "done" + (decision === "rejected" ? " rej" : "");
-      el.textContent = (decision === "approved" ? "承認を記録しました" : "差し戻しを記録しました")
+      // 書き戻しの結果（第3期-3）。CRM に届かなくても判定は記録済みなので、色を変えて区別する
+      const failed = d.writeback_status === "failed";
+      el.className = "done" + (failed ? " warn" : (decision === "rejected" ? " rej" : ""));
+      const head = (decision === "approved" ? "承認を記録しました" : "差し戻しを記録しました")
         + `（${d.recorded_at}・analysis_id ${d.analysis_id}・監査ログ ${d.audit_log_path}）`;
+      const wbLabel = { sent: "CRM への書き戻し：送信済み", failed: "CRM への書き戻し：未送信（再送待ち）", not_applicable: "CRM への書き戻し：なし" }[d.writeback_status] || "";
+      const wbId = d.crm_record_id ? `（CRM の記録 ${d.crm_record_id}）` : "";
+      el.innerHTML = `${esc(head)}<span class="wb">${esc(wbLabel)}${esc(wbId)}　${esc(d.writeback_note || "")}</span>`;
+      // 承認のあとでも差し戻しに訂正できるよう、差し戻しだけ押せる状態に戻す（訂正は CRM の記録を取り消しにする）
+      if (decision === "approved") $("reject").disabled = false;
       $("decision-status").textContent = "";
     } catch (e) {
       $("decision-status").innerHTML = `<span class="err">記録に失敗しました：${esc(e.message)}</span>`;

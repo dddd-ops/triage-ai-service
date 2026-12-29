@@ -6,6 +6,8 @@
 # 2026-12-17 第3期-2: 6段目を追加。docker compose で PostgreSQL（pgvector）を立て、移行・DB の約束の確認・検索 SQL の確認を流す。
 #   tests/ は保存係を代役に替えているため SQL 文の誤りを見つけられない。その穴をここで埋める。
 #   DB のパスワードはその場で乱数から作る使い捨ての値（リポジトリにも Secrets にも置かない）。
+# 2026-12-26 第3期-3: 6段目に書き戻しの確認を追加。スクリプトがモック CRM を別プロセスで起動し、
+#   承認→CRM に1件→障害→再送→突き合わせを本物の DB と HTTP で通す（キーはその場で作る使い捨ての値）。
 
 name: ci
 
@@ -74,11 +76,14 @@ jobs:
           python scripts/migrate_json_to_db.py
           python scripts/migrate_json_to_db.py
 
-      - name: 6. DB（権限・制約・入口の確認 19項目）
+      - name: 6. DB（権限・制約・入口の確認 20項目）
         run: python scripts/verify_db_rules.py
 
-      - name: 6. DB（検索 SQL の確認。偽の埋め込みで DB と純粋ロジックの結果を突き合わせる）
+      - name: 6. DB（検索 SQL と書き戻し SQL の確認。DB と純粋ロジックの結果を突き合わせる）
         run: python -m pytest tests_db -q
+
+      - name: 6. DB（書き戻しの確認 36項目。モック CRM を起動し、承認・二重送信なし・障害・再送・突き合わせを通す）
+        run: python scripts/verify_crm_writeback.py
 
       - name: 6. DB（後片付け）
         if: always()

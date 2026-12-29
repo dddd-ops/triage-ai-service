@@ -98,5 +98,18 @@ class Settings(BaseModel):
     # 接続と応答の待ち時間（秒）。DB が落ちているときに画面を長く待たせない
     DB_TIMEOUT_SECONDS: int = int(os.getenv("DB_TIMEOUT_SECONDS", "5").strip().split("#")[0].strip() or "5")
 
+    # 書き戻し（第3期-3・2026-12-26・No.81）。承認した結果を外部の CRM に1件書き込む。
+    # 学習中の相手はモック CRM（scripts/mock_crm.py を別プロセス・別ポートで起動する）。
+    # キーが空なら送信を試みずに「未設定」として失敗を記録する（つながらない相手に待たされないため。No.33 の教訓）。
+    # 上の CRM_MCP_ENDPOINT など（分析前の顧客情報の取得。未使用）とは別の経路。
+    CRM_WRITEBACK_URL: str = (
+        os.getenv("CRM_WRITEBACK_URL", "http://127.0.0.1:8090").strip().split("#")[0].strip() or "http://127.0.0.1:8090"
+    )
+    CRM_WRITEBACK_API_KEY: str = os.getenv("CRM_WRITEBACK_API_KEY", "")
+    # CRM の応答を待つ時間（秒）。送信は1回だけで自動の再試行はしない（再送は scripts/resend_crm_writebacks.py）
+    CRM_WRITEBACK_TIMEOUT_SECONDS: float = float(
+        os.getenv("CRM_WRITEBACK_TIMEOUT_SECONDS", "3").strip().split("#")[0].strip() or "3"
+    )
+
 
 settings = Settings()
