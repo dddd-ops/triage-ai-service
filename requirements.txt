@@ -5,25 +5,28 @@ uvicorn[standard]==0.30.6
 pydantic==2.9.2
 python-dotenv==1.2.5
 httpx==0.27.2
-openai==1.51.0
+openai==2.54.0
 loguru==0.7.2
 
-# LangChain & LangGraph（0.3 系の最終版。1.x 系への版上げは別の PR で、正解セットの再評価とともに行う）
-langchain==0.3.30
-langchain-openai==0.2.2
-langchain-core==0.3.86
-langgraph==0.5.4
+# LangChain & LangGraph（1.x 系。2027-01-02・No.83 第2弾で 0.3 系から上げ、正解セット30件で分類を再評価した）
+# アプリが import するのは langchain_core・langchain_openai・langgraph.graph だけ。
+# langchain 本体と langchain-text-splitters は使っていないため依存から外した。
+# langchain-openai 1.x は openai 2.x を前提とする（上の openai の版と組で上げる）。
+langchain-openai==1.8.11
+langchain-core==1.9.8
+langgraph==1.3.6
 
-# 間接の依存（アプリは直接 import しない）のうち、pip-audit に名前が出たもの。
+# 間接の依存（アプリは直接 import しない）のうち、脆弱性の監査で名前が出た系統のもの。
 # 書かないと「その日の最新」が入り、手元と CI でずれる（2026-12 に orjson で実際にずれた）。
-# starlette は fastapi、langsmith は langchain-core、それ以外は langchain・langgraph が連れてくる。
+# starlette は fastapi、langsmith と langchain-protocol は langchain-core、langgraph-* は langgraph が連れてくる。
+# meteorjson は langsmith と langgraph-sdk が使う JSON の部品（orjson を引き継いだ版。DLL を含む）。
 starlette==1.11.2
-langsmith==0.9.8
-langchain-text-splitters==0.3.11
-langgraph-checkpoint==2.1.2
-langgraph-prebuilt==0.5.1
-langgraph-sdk==0.1.74
-orjson==3.13.0
+langsmith==0.18.5
+langchain-protocol==0.0.22
+langgraph-checkpoint==4.4.2
+langgraph-prebuilt==1.2.0
+langgraph-sdk==0.4.17
+meteorjson==3.13.0
 
 # Amazon Bedrock（分類の差し替え先・第2期-4）。[bedrock] で boto3/botocore も入る。
 # anthropic 1.x は httpx2 を使い、既存の httpx 0.27 と共存する
