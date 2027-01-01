@@ -22,7 +22,7 @@ scripts/      開発補助（フック導入・分類の比較・スキーマ適
 docs/         脆弱性対応の基準（SECURITY_POLICY.md）ほか運用文書
 _旧ドキュメント参考/  旧システムの md。古く現状と食い違うので根拠にしない
 ```
-依存は左から右へ一方向。`core` は `agents` も `services` も import しない（保存係・送信係は入口から渡す）。`routers` が `services` を呼んでよいのは、保存係（`db_store`）と CRM への送信係（`crm_client`）を組み立てて渡す箇所だけ。詳細は `README_構成メモ.md` 2章・3章。
+依存は左から右へ一方向。`core` は `agents` も `services` も import しない（保存係・送信係は入口から渡す）。`routers` が `services` を import してよいのは、部品を組み立てて渡す箇所（`get_orchestrator`・`get_store`・`get_crm_client`）、承認のあとに送信の関数（`crm_client.deliver`）を1回呼ぶ箇所、部品が返す失敗の型を HTTP の応答に直す箇所だけ。処理の中身は `agents`・`core`・`services` に置き、`routers` に規則を書かない。詳細は `README_構成メモ.md` 2章・3章。
 
 ## 3. コードの書き方
 | 項目 | 約束 |
@@ -43,7 +43,8 @@ _旧ドキュメント参考/  旧システムの md。古く現状と食い違�
 - 依存ライブラリの追加・版上げは `requirements.txt` に版を固定して書き、理由を PR に書く。脆弱性対応の版上げは `docs/SECURITY_POLICY.md` の手順に従う
 
 ## 4-2. DB の約束
-- SQL を書くのは `app/services/db_store.py` だけ。値は必ずパラメータ（`%s`）で渡し、文字列の連結で SQL を組み立てない
+- アプリ（`app/`）で SQL を書くのは `app/services/db_store.py` だけ。値は必ずパラメータ（`%s`）で渡し、文字列の連結で SQL を組み立てない
+- 例外は `scripts/` の移行・確認スクリプトと `tests_db/`（所有者ロールで動く開発補助）。SQL を持ってよいが、値はパラメータで渡す。文に値を入れるのは、パラメータで渡せないロールのパスワード設定（`scripts/migrate_json_to_db.py` の1か所）だけ
 - スキーマ変更は `db/migrations/` に番号つきで足し、対の `.down.sql` を置く。適用済みのファイルは書き換えない。適用は `scripts/migrate_json_to_db.py`
 - 監査ログ（`audit_decisions`）は追記のみ。アプリ用ロール（`triage_app`）の権限は「追加と参照」から広げない。状態を持つ情報は別の表に置く（例：`crm_writebacks`）
 - アプリ用ロールに与える権限は、その表に必要な操作だけ。DELETE は与えない
@@ -97,5 +98,6 @@ _旧ドキュメント参考/  旧システムの md。古く現状と食い違�
 CI（`.github/workflows/ci.yml`）は push と pull_request で ruff → pytest → pip-audit → bandit → gitleaks → DB（スキーマ適用・`pytest tests_db`・`verify_db_rules.py`・`verify_crm_writeback.py`）の6段を回す。手元で同じ結果になることを確かめてからコミット文案を出す。
 
 ## 更新の印
-最終更新：2026-12-30（第3期-1〜3 の反映：/ui・/decision、フォルダの追加、4-2 DB の約束、4-3 外部連携の約束、DB を使う確認、CI 6段。PM の指示で AI が反映）
+最終更新：2027-01-02（2章 routers が services を import してよい箇所、4-2 SQL を持ってよい場所の例外を、コードの実態に合わせて修正。PM の指示で AI が反映）
+2026-12-30（第3期-1〜3 の反映：/ui・/decision、フォルダの追加、4-2 DB の約束、4-3 外部連携の約束、DB を使う確認、CI 6段。PM の指示で AI が反映）
 初版：2026-12-10（第3期-0。更新は PM）
