@@ -406,7 +406,7 @@ AWS サポートの回答（2026-11-06）は「上限緩和は不可、利用実
 | `.pre-commit-config.yaml` | 8章の衛生チェックに ruff check（自動修正つき）と ruff format を追加。コミットのたびに走る |
 | `.github\workflows\ci.yml` | GitHub Actions。push と pull_request で ruff → pytest → pip-audit → bandit（-ll）→ gitleaks の5段。LLM は呼ばない |
 | `docs\SECURITY_POLICY.md` | 脆弱性対応の基準：重大度4段と期限（Critical 7日／High 30日／Medium 90日／Low 定期）、混入時の手順、記録の型、対応の記録 |
-| `docs\pip-audit-exceptions.txt` | pip-audit の保留リスト（既知 29件・期限 2027-01-09・理由つき）。CI はここにある ID だけ除外し、新しい脆弱性は止める |
+| `docs\pip-audit-exceptions.txt` | pip-audit の保留リスト（2027-01-02 の版上げ第1弾で 33件→16件。langchain 系 12件は期限 2027-02-08、修正版の無い orjson 4件は 2027-02-09。理由つき）。CI はここにある ID だけ除外し、新しい脆弱性は止める |
 | `Dockerfile` | 専用ユーザー appuser（UID 10001）で実行（非 root） |
 
 ### 導入時の実測（2026-12-10）

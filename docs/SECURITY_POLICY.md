@@ -63,10 +63,13 @@
 
 | ID | 対象 | 修正版 | 重大度 | 判定日 | 対応 | 期限 | 状態 | 根拠 |
 |---|---|---|---|---|---|---|---|---|
-| PYSEC-2026-161 ほか starlette 7件 | starlette 0.38.6（fastapi 0.115.0 同梱） | 0.40.0〜1.3.1 | High 扱い（個別の CVSS は未確認） | 2026-12-10 | 保留 | 2027-01-09 | 保留（期限） | multipart・StaticFiles・HTTPEndpoint・form を使っていない。JSON API のみ。版上げは No.83 |
-| PYSEC-2026-1518 ほか langchain 系 20件 | langchain 0.3.25・langchain-core 0.3.63・langchain-openai 0.2.2・langchain-text-splitters 0.3.8・langgraph 0.5.4・langgraph-checkpoint 2.1.2・langgraph-sdk 0.1.74・langsmith 0.1.147 | 各 ID の fix version | High 扱い（個別の CVSS は未確認） | 2026-12-10 | 保留 | 2027-01-09 | 保留（期限） | チェックポイントの永続化・LangSmith prompt pull・HTML 分割・画像入力を使っていない。0.3→1.x の大版上げは回帰確認とともに No.83 で |
-| PYSEC-2026-4403〜4406（4件） | orjson 3.13.0（langsmith・langgraph-sdk の依存） | 修正版なし（2026-12-11 時点、最新 3.13.0 まで影響） | High 扱い（CVSS 未公表） | 2026-12-11 | 保留 | 2027-01-10 | 保留（期限） | 初回 CI（push 後）で検出。公表が 2026-12-08〜10 で手元の監査（12-10 02時）より後。アプリは orjson を直接使わず、LLM 出力の JSON は標準 json で解析。修正版が出たら下限を固定して解消 |
-| PYSEC-2026-2270 | python-dotenv 1.0.1 | 1.2.2 | Low 扱い | 2026-12-10 | 保留 | 2027-01-09 | 保留（期限） | `set_key` は使わず `load_dotenv` の読み取りのみ |
+| PYSEC-2026-161 ほか starlette 7件 | starlette 0.38.6（fastapi 0.115.0 同梱） | 0.40.0〜1.3.1 | High 扱い（個別の CVSS は未確認） | 2026-12-10 | 保留→更新 | 2027-01-09 | 完了（2027-01-02） | fastapi 0.115.0→0.170.9、starlette 0.38.6→1.11.2 で 7件とも解消。回帰確認：単体 201件・DB のテスト 13件・DB の約束 20/20・書き戻し 36/36 が通過。外から見える変化は「Content-Type なしの JSON 本文が 200→422」の1点（画面と同梱スクリプトは Content-Type を付けており影響なし） |
+| PYSEC-2026-1518 ほか langchain 系 20件 | langchain 0.3.25・langchain-core 0.3.63・langchain-openai 0.2.2・langchain-text-splitters 0.3.8・langgraph 0.5.4・langgraph-checkpoint 2.1.2・langgraph-sdk 0.1.74・langsmith 0.1.147 | 各 ID の fix version | High 扱い（個別の CVSS は未確認） | 2026-12-10 | 保留→一部更新 | 2027-01-09 | 9件 完了（2027-01-02）／残り 12件は下の行 | 0.3 系の中の修正版で 9件を解消：langchain-core 0.3.63→0.3.86（4件）、langchain 0.3.25→0.3.30（1件）、langchain-text-splitters 0.3.8→0.3.11（1件）、langsmith 0.1.147→0.9.8（3件）。プロンプト 7本の組み立て結果（LLM に渡る文面）が版上げの前後で一致することを確認。初回登録時の「20件」は数え違いで、正しくは 21件 |
+| PYSEC-2026-2192 ほか langchain 系 12件（再判定） | langchain 0.3.30・langchain-core 0.3.86・langchain-openai 0.2.2・langchain-text-splitters 0.3.11・langgraph 0.5.4・langgraph-checkpoint 2.1.2・langgraph-sdk 0.1.74 | 1.x 系のみ（各 ID の fix version） | High 扱い（個別の CVSS は未確認） | 2027-01-02 | 保留（延長 1回目） | 2027-02-08 | 保留（期限） | 修正版が 1.x 系にしか無く、langchain-openai の修正版は openai 2.x を前提とする。正解セットでの再評価を伴う版上げ第2弾で解消する。利用実態を 2027-01-02 にコードで再確認：グラフは checkpointer なしで compile、langgraph_sdk・分割・画像入力・load_prompt を使っていない。延長は 1回までのため、次は更新する |
+| PYSEC-2026-4403〜4406（4件） | orjson 3.13.0（langsmith・langgraph-sdk の依存） | 修正版なし（2026-12-11 時点、最新 3.13.0 まで影響） | High 扱い（CVSS 未公表） | 2026-12-11 | 保留 | 2027-01-10 | 再判定（下の行） | 初回 CI（push 後）で検出。公表が 2026-12-08〜10 で手元の監査（12-10 02時）より後。アプリは orjson を直接使わず、LLM 出力の JSON は標準 json で解析。修正版が出たら下限を固定して解消 |
+| PYSEC-2026-4403〜4406（4件・再判定） | orjson 3.13.0（requirements.txt で固定。手元は 3.12.0 だったのを CI と同じ版にそろえた） | 修正版なし（2027-01-02 時点、最新 3.13.0 まで影響） | High 扱い（CVSS 未確認） | 2027-01-02 | 保留（延長 1回目） | 2027-02-09 | 保留（期限） | 修正版が無く更新できない。アプリが orjson を import していないことを再確認。修正版が出たら版を上げて解消。期限までに出なければ、延長は 1回までの規則に従い PM が扱いを決める |
+| PYSEC-2026-2270 | python-dotenv 1.0.1 | 1.2.2 | Low 扱い | 2026-12-10 | 保留→更新 | 2027-01-09 | 完了（2027-01-02） | python-dotenv 1.0.1→1.2.5 で解消。`load_dotenv` の読み取りのみ使用。1.2.3 以降は先頭の BOM を取り除き、1.2.4 以降は `KEY= # コメント` を空文字として読む（公式の変更履歴） |
 | bandit B324 | `app/services/retrieval_service.py` の sha1 | － | Medium（bandit は High 表示） | 2026-12-10 | 修正 | － | 完了 | 検索キャッシュの鍵で暗号用途ではないため `usedforsecurity=False` を明示。ハッシュ値は不変 |
 
-最終更新：2026-12-10（第3期-0 初版）
+最終更新：2027-01-02（版上げ第1弾。対応の記録に 17件の解消と 16件の再判定を反映。PM の承認で AI が反映）
+2026-12-10（第3期-0 初版）
